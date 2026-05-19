@@ -1,0 +1,26 @@
+experiment:
+  model_name: hand_yolox
+  task: tvm_cdh
+  action: app
+  line: onnx
+  target: v4h2
+  convert_configs:
+    tvm:
+      host: <board_ip>
+      user: root
+      passwd: ""
+      port: 9090
+      ssh_port: 22
+      remove_input_quantize: true
+      remove_output_dequantize: true
+      rpc_server_auto: true
+      profiler_trace: true
+    onnxruntime:
+      patch:
+        apply_patch: True
+        mode: "manual"
+        plugins:
+          - onnx_reduce_maxpool_kernel
+          - onnx_replace_slice_with_conv
+          - onnx_replace_resize_with_conv
+        custom_plugins: []

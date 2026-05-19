@@ -1,0 +1,38 @@
+{
+	"app-opts": {
+		"frame_per_loop": 1,
+		"number_of_loops": 1,
+		"warmup": true
+	},
+	"compile-opts": {
+		"threads": 1,
+		"stream_input": false,
+		"print_inference": true,
+		"display_output": false
+	},
+	"inputs": {
+		"in0": {
+			"file": "hand_landmark_mediapipe/test_data/pure_hand_cut.jpg",
+			"quantize": { "scale": 0.003921568859368563, "zero": -128 }
+		}
+	},
+	"outputs": {
+		"out0": [
+			{ "dequantize": { "scale": 0.666671872138977, "zero": -118 } },
+			{ "dequantize": { "scale": 0.00011117692338302732, "zero": -128 } },
+			{ "dequantize": { "scale": 0.002750149928033352, "zero": -128 } },
+			{ "dequantize": { "scale": 0.00036618547164835036, "zero": -27 } }
+		]
+	},
+	"models": {
+		"dsp0": { "file": "hand_landmark_mediapipe/models/model_dsp0.so", "runtime": "tvm" }
+	},
+	"connections": [
+		"in0[0] -> dsp0[0]",
+		"dsp0[0] -> out0[0]",
+		"dsp0[1] -> out0[1]",
+		"dsp0[2] -> out0[2]",
+		"dsp0[3] -> out0[3]"
+	],
+	"workers": [ "dsp0" ]
+}

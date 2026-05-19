@@ -1,0 +1,16 @@
+experiment:
+  model_name: mediapipe_hand_detector
+  task: tvm_cdh
+  action: app
+  line: onnx
+  target: v4h2
+  convert_configs:
+    tvm:
+      host: <board_ip>
+      user: root
+      passwd: ""
+      port: 9090
+      ssh_port: 22
+      remove_input_quantize: true
+      remove_output_dequantize: true
+      rpc_server_auto: true

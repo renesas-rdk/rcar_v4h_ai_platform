@@ -1,0 +1,39 @@
+experiment:
+  model_name: hand_landmark_mediapipe
+  task: tvm_cdh
+  action: app
+  target: v4h2
+  line: onnx
+  # convert_only: true
+  convert_configs:
+    quantization:
+      calibration_method: Entropy
+      dataset_samples: 400
+      calibration_method: Percentile
+      percentile: 99.9  # Ignore outliers above the 99.9th percentile
+      nodes_to_exclude:
+        - model_1/model/conv_handflag/MatMul;model_1/model/conv_handflag/BiasAdd_Gemm__101
+        - model_1/model/conv_handedness/MatMul;model_1/model/conv_handedness/BiasAdd_Gemm__102
+        - Identity_Gemm__100
+        - Identity_3_Gemm__99
+        - Identity_1
+        - Identity_2
+        - model_1/model/conv_handflag/MatMul_conv_replacement
+        - model_1/model/conv_handedness/MatMul_conv_replacement
+        - Identity_Gemm__100_conv_replacement
+        - Identity_3_Gemm__99_conv_replacement
+      extra-options:
+        calib_num_bins: 2048
+        calib_dataset_stride: 2
+        search_window_threshold: 99.99999
+        fine_grained_search_step: 4
+        long_tail_distribution_countermeasure: MinMax
+    tvm:
+      host: <board_ip>
+      user: root
+      passwd: ""
+      port: 9090
+      ssh_port: 22
+      remove_input_quantize: true
+      remove_output_dequantize: true
+      rpc_server_auto: true
