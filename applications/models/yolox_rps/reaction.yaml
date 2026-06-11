@@ -1,0 +1,18 @@
+experiment:
+  model_name: yolox_rps
+  task: tvm_cdh
+  action: app
+  line: onnx
+  target: v4h2
+  convert_configs:
+    tvm:
+      host: "10.5.5.127"
+      user: "root"
+      passwd: "1"
+      port: 9090
+      ssh_port: 22
+      remove_input_quantize: true
+      remove_output_dequantize: true
+      rpc_server_auto: true
+      profiler_trace: true
+      keep_app_folder: false
