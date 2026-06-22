@@ -163,24 +163,6 @@ static float iou(const Detection& a, const Detection& b) {
   return inter / uni;
 }
 
-// static std::vector<Detection> nms(const std::vector<Detection>& dets, float iou_thr) {
-//   std::vector<Detection> sorted = dets;
-//   std::sort(sorted.begin(), sorted.end(),
-//             [](const Detection& a, const Detection& b) { return a.score > b.score; });
-
-//   std::vector<Detection> keep;
-//   std::vector<bool> suppressed(sorted.size(), false);
-//   for (size_t i = 0; i < sorted.size(); ++i) {
-//     if (suppressed[i]) continue;
-//     keep.push_back(sorted[i]);
-//     for (size_t j = i + 1; j < sorted.size(); ++j) {
-//       if (suppressed[j]) continue;
-//       if (iou(sorted[i], sorted[j]) > iou_thr) suppressed[j] = true;
-//     }
-//   }
-//   return keep;
-// }
-
 // class-aware NMS to match yolov8_detect_model.cpp better [3]
 static std::vector<Detection> nms_batched(const std::vector<Detection>& dets, float iou_thr) {
   std::vector<Detection> sorted = dets;
@@ -421,63 +403,6 @@ static std::vector<Detection> decode_yolov8_dfl_output(const std::vector<float>&
   return dets;
 }
 
-static std::vector<Detection> decode_yolox_head(const OutputInfo& oi) {
-  std::vector<Detection> out;
-  if (oi.shape.size() != 4 || oi.shape[1] < 6) {
-    return out;
-  }
-
-  int channels = static_cast<int>(oi.shape[1]);
-  int h = static_cast<int>(oi.shape[2]);
-  int w = static_cast<int>(oi.shape[3]);
-
-  std::cout << "Decoding output with shape: " << channels << "x" << h << "x" << w << std::endl;
-
-  if (channels < 6 || h <= 0 || w <= 0) return out;
-
-  const int hw = h * w;
-  const int num_classes = channels - 5;
-  const float stride = 640.0f / static_cast<float>(w);
-
-  for (int gy = 0; gy < h; ++gy) {
-    for (int gx = 0; gx < w; ++gx) {
-      int base = gy * w + gx;
-      float tx = read_as_float(oi, 0 * hw + base);
-      float ty = read_as_float(oi, 1 * hw + base);
-      float tw = read_as_float(oi, 2 * hw + base);
-      float th = read_as_float(oi, 3 * hw + base);
-      float obj_conf = read_as_float(oi, 4 * hw + base);
-      if (obj_conf < kConfThreshold) continue;
-
-      float max_class_conf = 0.0f;
-      for (int class_idx = 0; class_idx < num_classes; ++class_idx) {
-        float class_conf = read_as_float(oi, (5 + class_idx) * hw + base);
-        if (class_conf > max_class_conf) {
-          max_class_conf = class_conf;
-        }
-      }
-
-      float score = obj_conf * max_class_conf;
-      if (score < kConfThreshold) continue;
-
-      float cx = (tx + static_cast<float>(gx)) * stride;
-      float cy = (ty + static_cast<float>(gy)) * stride;
-      float bw = std::exp(std::max(-10.0f, std::min(10.0f, tw))) * stride;
-      float bh = std::exp(std::max(-10.0f, std::min(10.0f, th))) * stride;
-      if (bw < kMinBoxSize || bh < kMinBoxSize) continue;
-
-      Detection d;
-      d.x1 = cx - bw * 0.5f;
-      d.y1 = cy - bh * 0.5f;
-      d.x2 = cx + bw * 0.5f;
-      d.y2 = cy + bh * 0.5f;
-      d.score = score;
-      out.push_back(d);
-    }
-  }
-  return out;
-}
-
 struct LetterboxResult {
   cv::Mat image;
   float scale = 1.0f;
@@ -504,8 +429,9 @@ static LetterboxResult letterbox(const cv::Mat& src, int target_w, int target_h)
   return result;
 }
 
-// Preprocess: load image, BGR->RGB, letterbox to 640x640, quantize uint8->int8.
-// Quantization: int8 = uint8 + zero_point  (scale=1/255, zero=-128)
+// Preprocess: load image, BGR->RGB, letterbox to 640x640.
+// If dtype==float32: writes normalized [0.0, 1.0] float values (CHW).
+// If dtype==int8:    quantizes via qp from exec_config.json "quantize" block.
 void preprocess_input(const char* model_name, const int input_idx, void* input,
                       tvm::runtime::ShapeTuple shape, IndependentType dtype,
                       const char* path_to_input_file,
@@ -543,17 +469,30 @@ void preprocess_input(const char* model_name, const int input_idx, void* input,
   cv::Mat rgb;
   cv::cvtColor(lb.image, rgb, cv::COLOR_BGR2RGB);
 
-  // Layout: CHW int8
-  int8_t* dst = reinterpret_cast<int8_t*>(input);
-  for (int c = 0; c < channels; ++c) {
-    for (int h = 0; h < height; ++h) {
-      for (int w = 0; w < width; ++w) {
-        uint8_t pixel = rgb.at<cv::Vec3b>(h, w)[c];
-        float normalized = static_cast<float>(pixel) / 255.0f;
-        float q = normalized / qp.scale_factor + static_cast<float>(qp.zero_point);
-        int q_int = static_cast<int>(std::round(q));
-        q_int = std::max(-128, std::min(127, q_int));
-        dst[c * height * width + h * width + w] = static_cast<int8_t>(q_int);
+  if (dtype == IDP_TYPE_FLOAT) {
+    // float32 model input: write normalized [0.0, 1.0] values, CHW layout
+    float* dst = reinterpret_cast<float*>(input);
+    for (int c = 0; c < channels; ++c) {
+      for (int h = 0; h < height; ++h) {
+        for (int w = 0; w < width; ++w) {
+          uint8_t pixel = rgb.at<cv::Vec3b>(h, w)[c];
+          dst[c * height * width + h * width + w] = static_cast<float>(pixel) / 255.0f;
+        }
+      }
+    }
+  } else {
+    // int8 model input: quantize using scale/zero from exec_config.json "quantize" block
+    int8_t* dst = reinterpret_cast<int8_t*>(input);
+    for (int c = 0; c < channels; ++c) {
+      for (int h = 0; h < height; ++h) {
+        for (int w = 0; w < width; ++w) {
+          uint8_t pixel = rgb.at<cv::Vec3b>(h, w)[c];
+          float normalized = static_cast<float>(pixel) / 255.0f;
+          float q = normalized / qp.scale_factor + static_cast<float>(qp.zero_point);
+          int q_int = static_cast<int>(std::round(q));
+          q_int = std::max(-128, std::min(127, q_int));
+          dst[c * height * width + h * width + w] = static_cast<int8_t>(q_int);
+        }
       }
     }
   }

@@ -139,7 +139,7 @@ class QuantDataReader(CalibrationDataReader):
         deploy_cfg,
         model_cfg,
         calibration_image_paths=[
-            "/opt/rcar-xos/v3.43.0/tools/hyco/reaction/models/yolov8n_rps/prs_calibration_data/images"
+            "/opt/rcar-xos/v3.43.0/tools/hyco/reaction/models/yolov8n_rps/rps_calibration_data/images"
         ],  # modify this path pointing to the dataset folder
         preprocess=True,
         data_order="channels_last",

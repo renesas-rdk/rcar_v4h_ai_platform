@@ -15,3 +15,11 @@ experiment:
       remove_output_dequantize: true
       rpc_server_auto: true
       profiler_trace: true
+    onnxruntime:
+      patch:
+        apply_patch: True
+        mode: "manual"
+        plugins:
+          - onnx_reduce_maxpool_kernel
+          - onnx_split_op_support
+        custom_plugins: []
