@@ -1,1 +1,1 @@
-,OD,yolox_rps,,models/yolox_rps/yolox_rps_cut_op13_sim_quant.onnx,not_available=True,,,"remove_input_quantize=True,remove_output_dequantize=True",,,,custom,,
+,OD,yolox_rps,,models/yolox_rps/end2end_patched_quant.onnx,not_available=True,,,"remove_input_quantize=True,remove_output_dequantize=True",,,,custom,,
