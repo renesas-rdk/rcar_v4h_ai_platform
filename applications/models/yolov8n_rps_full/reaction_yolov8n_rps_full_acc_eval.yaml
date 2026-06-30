@@ -1,0 +1,33 @@
+experiment:
+  model_name: yolov8n-rps-full-docker
+  task: tvm_cdh
+  action: eval
+  target: v4h2
+  line: onnx
+
+  ### Run val_yolov8n_rps_full.py to perform inference with a specific ONNX file.
+  ###   The output includes information about detection confidence, bounding boxes, and mAP values.
+  # command: python3 models/yolov8n_rps_full/val_yolov8n_rps_full.py -ra onnx --onnx_path models/yolov8n_rps_full/yolov8n_rps_full.onnx
+  # command: python3 models/yolov8n_rps_full/val_yolov8n_rps_full.py -ra onnx --onnx_path models/yolov8n_rps_full/end2end_patched_quant.onnx
+  # command: python3 models/yolov8n_rps_full/val_yolov8n_rps_full.py -ra qdq
+
+  convert_configs:
+    quantization:
+      nodes_to_exclude: ["/model.22/Concat_3", "/model.22/Sigmoid", "/model.22/Mul_2", "/model.22/Concat_2", "/model.22/Div_1", "/model.22/Sub_1", "/model.22/Add_2", "/model.22/Add_1", "/model.22/Sub", "/model.22/Slice_1", "/model.22/Slice", "/model.22/dfl/Reshape_1", "/model.22/dfl/conv/Conv"]
+
+    tvm:
+      host: <board_ip>
+      user: root
+      passwd: ""
+      port: 9090
+      ssh_port: 22
+      keep_app_folder: false
+      rpc_server_auto: true
+    onnxruntime:
+      patch:
+        apply_patch: True
+        mode: "manual"
+        plugins:
+          - onnx_reduce_maxpool_kernel
+          - onnx_split_op_support
+        custom_plugins: []

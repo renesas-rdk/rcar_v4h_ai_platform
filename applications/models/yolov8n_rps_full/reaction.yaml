@@ -1,0 +1,26 @@
+experiment:
+  model_name: yolov8n_rps_full
+  task: tvm_cdh
+  action: app
+  line: onnx
+  target: v4h2
+  convert_configs:
+    tvm:
+      host: <board_ip>
+      user: root
+      passwd: ""
+      port: 9090
+      ssh_port: 22
+      remove_input_quantize: true
+      remove_output_dequantize: false
+      rpc_server_auto: true
+      profiler_trace: true
+      keep_app_folder: false
+    onnxruntime:
+      patch:
+        apply_patch: True
+        mode: "manual"
+        plugins:
+          - onnx_reduce_maxpool_kernel
+          - onnx_split_op_support
+        custom_plugins: []
