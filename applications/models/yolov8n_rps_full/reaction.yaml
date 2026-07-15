@@ -20,13 +20,13 @@ experiment:
 
     tvm:
       host: <board_ip>
-      user: root
-      passwd: ""
+      user: ubuntu
+      passwd: ubuntu
       port: 9090
       ssh_port: 22
       remove_input_quantize: true
       remove_output_dequantize: false
-      rpc_server_auto: true
+      rpc_server_auto: false   # Ubuntu board: start the RPC server manually from the py3.10 venv; true would SSH+run the board's py3.12 (no TVM)
       profiler_trace: true
       keep_app_folder: false
     onnxruntime:
