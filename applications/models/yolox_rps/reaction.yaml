@@ -1,0 +1,28 @@
+experiment:
+  model_name: yolox_rps
+  task: tvm_cdh
+  action: app
+  line: onnx
+  target: v4h2
+  weights: models/yolox_rps/end2end_patched_quant.onnx
+  convert_configs:
+    tvm:
+      host: "10.5.5.127"
+      user: ubuntu
+      passwd: ubuntu
+      port: 9090
+      ssh_port: 22
+      remove_input_quantize: true
+      remove_output_dequantize: true
+      rpc_server_auto: false   # Ubuntu board: start the RPC server manually from the py3.10 venv; true would SSH+run the board's py3.12 (no TVM)
+      profiler_trace: true
+      keep_app_folder: false
+    onnxruntime:
+      patch:
+        apply_patch: True
+        mode: "manual"
+        plugins:
+          - onnx_reduce_maxpool_kernel
+          - onnx_replace_slice_with_conv
+          - onnx_replace_resize_with_conv
+        custom_plugins: []
