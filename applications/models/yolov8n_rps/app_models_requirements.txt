@@ -1,1 +1,0 @@
-,OD,yolov8n_rps,,models/yolov8n_rps/end2end_patched_quant.onnx,not_available=True,,,"remove_input_quantize=True,remove_output_dequantize=True",,,,custom,,
