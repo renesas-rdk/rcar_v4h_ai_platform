@@ -1,0 +1,29 @@
+# Recompile the already-quantized yolox_soft_v2 model pinned to V4H2 DSP core 2.
+#
+# Input is the INT8 QDQ onnx produced by reaction_compile.yaml, so REACTION sees
+# backend `quant_onnx` and skips the patch + quantize stages - only the HyCo/TVM
+# compile re-runs. Nothing about the numerics changes; only which DSP core the
+# graph's DSP partition is baked to.
+#
+#   reaction start --ryaml models/yolox_soft/reaction_compile_dsp2.yaml
+#
+# Verify the core actually took: conversion.log must show `Built target tvmgen_dsp_2`
+# (the dkl_artifacts/tvmgen_dsp_0.elf filename is the REGION index, not the core).
+experiment:
+  model_name: yolox_soft_byom_dsp2
+  weights: work_dir/yolox_soft_byom/quant/end2end_patched_quant.onnx
+  task: tvm_cdh
+  action: latency
+  line: onnx
+  target: v4h2
+  convert_only: true
+  convert_configs:
+    onnxruntime:
+      input_names: ["images"]
+      onnx_simplify: false
+      patch:
+        apply_patch: False      # plugins already baked into this onnx
+    tvm:
+      dsp_hcore: [[2]]          # pin the DSP partition to physical core 2
+      remove_input_quantize: true
+      remove_output_dequantize: true

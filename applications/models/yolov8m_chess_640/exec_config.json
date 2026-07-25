@@ -1,0 +1,30 @@
+{
+	"app-opts": {
+		"frame_per_loop": 1,
+		"number_of_loops": 1,
+		"warmup": true
+	},
+	"compile-opts": {
+		"threads": 1,
+		"stream_input": false,
+		"print_inference": true,
+		"display_output": false
+	},
+	"inputs": {
+		"in0": {
+			"file": "yolov8m_chess_640/test_data/chess_pieces.png",
+			"quantize": { "scale": 0.003921568859368563, "zero": -128 }
+		}
+	},
+	"outputs": {
+		"out0": [ {} ]
+	},
+	"models": {
+		"dsp0": { "file": "yolov8m_chess_640/models/model_dsp0.so", "runtime": "tvm" }
+	},
+	"connections": [
+		"in0[0] -> dsp0[0]",
+		"dsp0[0] -> out0[0]"
+	],
+	"workers": [ "dsp0" ]
+}

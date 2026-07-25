@@ -1,0 +1,1 @@
+,OD,yolov8m_chess_640,,models/yolov8m_chess_640/end2end_patched_quant.onnx,not_available=True,,,"remove_input_quantize=True,remove_output_dequantize=False",,,,custom,,

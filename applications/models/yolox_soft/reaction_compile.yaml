@@ -1,0 +1,31 @@
+# Compile yolox-m-soft-cut (YOLOX-m, 5 soft-object classes) for R-Car V4H2.
+#
+# Phase 1 of the deploy flow: PTQ-quantize the FP32 ONNX with 200 calibration
+# images and HyCo-compile it. `convert_only` keeps everything on the host - the
+#
+#   cd /opt/rcar-xos/v3.43.0/tools/hyco/reaction
+#   ./run_reaction.sh   # (or: reaction start --ryaml models/yolox_soft/reaction_compile.yaml)
+experiment:
+  model_name: yolox_soft_byom
+  weights: models/yolox_soft/yolox_m_soft_cut_op13.onnx
+  preprocess: models/yolox_soft/preprocess.py
+  task: tvm_cdh          # CNNIP + DSP, same backend as the working yolox_rps model
+  action: latency
+  line: onnx
+  target: v4h2
+  convert_only: true     # host-only: quantize + compile, no board run
+  convert_configs:
+    onnxruntime:
+      input_names: ["images"]
+      onnx_simplify: true
+      patch:
+        apply_patch: True
+        mode: "manual"
+        plugins:
+          - onnx_reduce_maxpool_kernel      # YOLOX SPP maxpool k=5/9/13 -> CNNIP-legal kernels
+          - onnx_replace_slice_with_conv    # focus/slice stem -> conv
+          - onnx_replace_resize_with_conv   # PAN upsample -> conv
+        custom_plugins: []
+    tvm:
+      remove_input_quantize: true       # .so takes int8; the ROS2 app quantizes (exec_config)
+      remove_output_dequantize: true    # .so returns int8; the ROS2 app dequantizes
