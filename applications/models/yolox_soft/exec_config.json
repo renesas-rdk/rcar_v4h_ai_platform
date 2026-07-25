@@ -1,0 +1,36 @@
+{
+	"app-opts": {
+		"frame_per_loop": 1,
+		"number_of_loops": 1,
+		"warmup": true
+	},
+	"compile-opts": {
+		"threads": 1,
+		"stream_input": false,
+		"print_inference": true,
+		"display_output": false
+	},
+	"inputs": {
+		"in0": {
+			"file": "yolox_soft/test_data/test_soft_objects.jpg",
+			"quantize": { "scale": 1.0, "zero": -128 }
+		}
+	},
+	"outputs": {
+		"out0": [
+			{ "dequantize": { "scale": 0.020663779228925705, "zero": -56 } },
+			{ "dequantize": { "scale": 0.018724771216511726, "zero": -60 } },
+			{ "dequantize": { "scale": 0.01949669048190117, "zero": -58 } }
+		]
+	},
+	"models": {
+		"dsp0": { "file": "yolox_soft/models/model_dsp0.so", "runtime": "tvm" }
+	},
+	"connections": [
+		"in0[0] -> dsp0[0]",
+		"dsp0[0] -> out0[0]",
+		"dsp0[1] -> out0[1]",
+		"dsp0[2] -> out0[2]"
+	],
+	"workers": [ "dsp0" ]
+}
