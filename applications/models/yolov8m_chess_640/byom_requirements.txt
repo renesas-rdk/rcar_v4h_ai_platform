@@ -1,0 +1,1 @@
+,,,yolov8m_chess_640_cch,,models/yolov8m_chess_640/yolov8m_chess_640.onnx,not_available=True,,,,,,,custom,,models/yolov8m_chess_640/preprocess.py

@@ -1,32 +1,49 @@
 experiment:
+  # -------------------------------------------------------------------------------------------------
+  # YOLOv8n rock-paper-scissors @640 (3 classes) -> R-Car V4H2, task tvm_cch:
+  # CNNIP for the convolutions, one ARM A76 thread for the DFL/decode tail. No CEVA-SDT license
+  # required, DSP stays free. board mAP@0.8 99.01%, 12.51 ms.
+  #
+  # The compiled graph has FIVE inputs: images[1,3,640,640] + params p1107..p1110, unordered.
+  # Select the model input BY NAME - exec_config.json carries "input_name": "images".
+  # See README, "The graph has FIVE inputs".
+  # -------------------------------------------------------------------------------------------------
+  # Two registered names (they must differ - model_registry() reads both trees):
+  #   yolov8n_rps_full      APP row,  app_models_requirements.csv  -> action: app
+  #   yolov8n_rps_full_cch  BYOM row, byom_requirements.csv        -> quantize/compile/evaluate
   model_name: yolov8n_rps_full
-  # model_name: yolov8n-rps-full-docker  # use this model name for accuracy evaluation
-  task: tvm_cdh
-  action: app   # default: run the application
-  # action: eval  # accuracy evaluation
+  # model_name: yolov8n_rps_full_cch   # <- swap in to quantize/compile or evaluate
+  # name: yolov8n_rps_full_cch         # <- and set this, so work_dir/ stays separate
+  weights: models/yolov8n_rps_full/yolov8n_rps_full.onnx
+  preprocess: models/yolov8n_rps_full/preprocess.py
+  task: tvm_cch
+  action: app
+  # action: latency                    # <- compile + board benchmark (per-core cnnip/cpu block)
+  # convert_only: true                 # <- compile to .tar and stop, no board needed
   line: onnx
   target: v4h2
 
-  ### Accuracy evaluation (action: eval):
-  ###   Run val_yolov8n_rps_full.py to perform inference with a specific ONNX file.
-  ###   The output includes information about detection confidence, bounding boxes, and mAP values.
-  # command: python3 models/yolov8n_rps_full/val_yolov8n_rps_full.py -ra onnx --onnx_path models/yolov8n_rps_full/yolov8n_rps_full.onnx
-  # command: python3 models/yolov8n_rps_full/val_yolov8n_rps_full.py -ra onnx --onnx_path models/yolov8n_rps_full/end2end_patched_quant.onnx
-  # command: python3 models/yolov8n_rps_full/val_yolov8n_rps_full.py -ra qdq
+  ### Accuracy:
+  # host FP32/INT8:  python3 models/yolov8n_rps_full/val_yolov8n_rps_full.py -ra onnx --onnx_path <onnx> --no-save-vis
+  # board:           python3 models/yolov8n_rps_full/board_eval.py --tar <tar> --quant-onnx <onnx> --host <ip>
+  # (action: eval is not usable here - see README, "Board accuracy".)
 
   convert_configs:
     quantization:
+      # Concat_3 + Concat_2 are load-bearing, and dfl/Softmax is deliberately absent
+      # (must stay INT8): an FP32 Softmax falls back to CNNIP sample
+      # software and runs about 100 times slower.
       nodes_to_exclude: ["/model.22/Concat_3", "/model.22/Sigmoid", "/model.22/Mul_2", "/model.22/Concat_2", "/model.22/Div_1", "/model.22/Sub_1", "/model.22/Add_2", "/model.22/Add_1", "/model.22/Sub", "/model.22/Slice_1", "/model.22/Slice", "/model.22/dfl/Reshape_1", "/model.22/dfl/conv/Conv"]
 
     tvm:
-      host: <board_ip>
+      host: "<board_ip>"                # V4H2 Sparrow Hawk (Ubuntu) - change to your board
       user: ubuntu
       passwd: ubuntu
       port: 9090
       ssh_port: 22
       remove_input_quantize: true
       remove_output_dequantize: false
-      rpc_server_auto: false   # Ubuntu board: start the RPC server manually from the py3.10 venv; true would SSH+run the board's py3.12 (no TVM)
+      rpc_server_auto: false            # Ubuntu board: start ~/rpc_server/.venv RPC server manually
       profiler_trace: true
       keep_app_folder: false
     onnxruntime:

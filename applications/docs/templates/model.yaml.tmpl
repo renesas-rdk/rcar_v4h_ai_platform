@@ -1,0 +1,83 @@
+# model.yaml, single source of truth for this package.
+# See docs/PACKAGE_LAYOUT.md. Rules:
+#   * Anything you did not measure is `null`. Never guess, never copy a sibling model's number.
+#   * input.name must equal exec_config.json "input_name".
+#   * input.quantize must equal the QuantizeLinear params in the INT8 ONNX and the
+#     inputs.in0.quantize block of exec_config.json.
+#   * compile.remove_output_dequantize must equal quant_options in both Comma-Separated
+#     Values (CSV) rows, the application row and the Bring Your Own Model (BYOM) row.
+schema: 1
+
+name: {{MODEL_NAME}}          # package dir name == app row model_name
+model_key: {{MODEL_KEY}}      # CMakeLists model(), exec_config models{} key, .so basename
+byom_name: {{MODEL_NAME}}_cch # BYOM row model_name, must differ from `name`
+type: {{TYPE}}                # CSV type column: OD | SS | CLS | ...
+summary: >
+  {{ONE_LINE_SUMMARY}}
+
+input:
+  name: {{INPUT_NAME}}
+  shape: {{INPUT_SHAPE}}
+  layout: NCHW
+  color: RGB
+  range: [0, 1]               # [0,1] for /255 models, [0,255] for YOLOX-style
+  mean: [0.0, 0.0, 0.0]
+  std: [1.0, 1.0, 1.0]
+  resize:
+    kind: letterbox           # letterbox | pillarbox | stretch
+    size: {{INPUT_SIZE}}
+    pad: [114, 114, 114]
+    align: center             # center | top-left
+  quantize:
+    scale: null
+    zero_point: null
+
+outputs:
+  - name: {{OUTPUT_NAME}}
+    shape: {{OUTPUT_SHAPE}}
+    dequantize: {scale: null, zero_point: null}
+
+decode: null                  # short label: yolov8_single_head, yolox_3head, landmark
+classes: []                   # [] when not a classifier/detector
+
+compile:
+  task: tvm_cch              # the only supported backend, see docs/PACKAGE_LAYOUT.md
+  target: v4h2
+  engine: custom              # reaction/custom-v4h2-cpu:v3.43.0, not `byom`, see KNOWN_ISSUES section 5
+  line: onnx
+  remove_input_quantize: true
+  remove_output_dequantize: false
+  nodes_to_exclude: []
+  onnx_plugins: []
+
+artifacts:
+  source_weights: null        # for example best.pt, or null when only an ONNX exists
+  fp32_onnx: {{FP32_ONNX}}
+  int8_onnx: {{INT8_ONNX}}
+  compiled_so: models/{{MODEL_KEY}}.so
+  graph_inputs: null          # fill from scripts/verify_graph.py, a tvm_cch build has extras
+
+datasets:
+  # Dataset locations are machine-specific and are deliberately not recorded here. Set
+  # $CALIB_DIR and $VALID_DIR when running the scripts. Record the download link below and
+  # in data/DATASETS.md.
+  calibration:
+    url: null                  # TODO: link to download the calibration set
+    count: null
+    note: null
+    env: $CALIB_DIR
+  validation:
+    url: null                  # TODO: link to download the validation set
+    count: null
+    note: null
+    env: $VALID_DIR
+
+# One measured build. Everything here must come from a run you actually did.
+verified:
+  date: null
+  board: {name: null, soc: V4H2, os: null, ip: null}
+  metric: null                # for example mAP@0.5
+  results: {host_fp32: null, host_int8: null, board: null}
+  latency_ms: {total: null, cnnip: null, cpu: null, dsp: null, n: null}
+  paths_verified: []          # subset of: latency, eval_host, eval_board, app, ros2
+  paths_not_verified: []

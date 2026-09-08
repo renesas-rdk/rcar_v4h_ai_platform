@@ -1,0 +1,98 @@
+# model.yaml, single source of truth for this package.
+# See ../../docs/PACKAGE_LAYOUT.md. Anything not measured is null; never guess.
+schema: 1
+
+name: yolox_soft
+model_key: model_detect0
+byom_name: yolox_soft_cch
+type: OD
+summary: >
+  YOLOX-m cut before the decode stage, detecting 5 soft objects.
+
+input:
+  name: images                  # must equal exec_config.json "input_name", KNOWN_ISSUES section 1
+  shape: [1, 3, 640, 640]
+  layout: NCHW
+  color: RGB
+  range: [0, 255]
+  mean: [0.0, 0.0, 0.0]
+  std: [1.0, 1.0, 1.0]
+  resize:
+    kind: letterbox
+    size: 640
+    pad: [114, 114, 114]
+    align: top-left
+  quantize:
+    scale: 1.0
+    zero_point: -128
+
+outputs:
+  - name: /head/Concat_output_0
+    shape: [1, 10, 80, 80]
+    dequantize: {scale: 0.020663779228925705, zero_point: -56}
+  - name: /head/Concat_1_output_0
+    shape: [1, 10, 40, 40]
+    dequantize: {scale: 0.018724771216511726, zero_point: -60}
+  - name: /head/Concat_2_output_0
+    shape: [1, 10, 20, 20]
+    dequantize: {scale: 0.01949669048190117, zero_point: -58}
+
+decode: yolox_3head
+# Alphabetical Roboflow order from the dataset's _annotations.coco.json, where category
+# identifiers 1 to 5 map to model class identifiers 0 to 4.
+classes: [carrot, coke, egg, pp_cup, sponge]
+
+compile:
+  task: tvm_cch                 # the only supported backend
+  target: v4h2
+  engine: custom                # reaction/custom-v4h2-cpu:v3.43.0, KNOWN_ISSUES section 5
+  line: onnx
+  remove_input_quantize: true
+  remove_output_dequantize: true
+  nodes_to_exclude: []
+  onnx_plugins: []              # already baked into end2end_patched_quant.onnx
+
+artifacts:
+  source_weights: null
+  # Exported at opset 11. HyCo requires opset 13 to 17, so convert before compiling from it:
+  #   m = version_converter.convert_version(onnx.load("yolox_m_soft_cut.onnx"), 13)
+  #   m.ir_version = 8; onnx.save(m, "yolox_m_soft_cut_op13.onnx")
+  # The converted file is not shipped, because the compile input is the INT8 file below.
+  fp32_onnx: yolox_m_soft_cut.onnx
+  int8_onnx: end2end_patched_quant.onnx
+  compiled_so: models/model_detect0.so    # built by scripts/compile.sh, shipped
+  graph_inputs: ['images']                # scripts/verify_graph.py, 8 nodes
+
+datasets:
+  # Dataset locations are machine-specific and are deliberately not recorded here. Set
+  # $CALIB_DIR and $VALID_DIR when running the scripts. Record the download link below and
+  # in data/DATASETS.md.
+  calibration:
+    url: null                  # TODO: link to download the calibration set
+    count: 200
+    note: the exact 200 filenames are listed in calib200.txt (seed 1337)
+    env: $CALIB_DIR
+  validation:
+    url: null                  # TODO: link to download the validation set
+    count: null
+    note: null
+    env: $VALID_DIR
+
+# Measured for THIS package by scripts/eval_board.py and REACTION `action: latency`, on the board
+# named below. The package has no labelled validation set, so the metric is agreement with the
+# host INT8 ONNX: it answers "did the boxes survive compilation", not "is the model good".
+verified:
+  board: {name: Sparrow Hawk, soc: V4H2, os: Ubuntu 24.04}
+  metric: host-vs-board detection agreement   # 40 calib200 images, conf 0.25, IoU 0.5
+  results: {host_dets: 88, board_dets: 88, matched: 88, recall: 100.00, precision: 100.00,
+            mean_iou: 0.9802, mean_score_delta: 0.0104}
+  latency_ms: {total: 11.80, cnnip: 10.75, cpu: 1.05, dsp: 0.00, n: 100}
+  # scripts/compile.sh reproduces the deployed artifact byte for byte. The linker is part
+  # of that identity: only aarch64-linux-gnu-g++ 13.3.0 reproduces this md5 from the
+  # compiled objects, so compile.sh falls back to the ROS2 cross-build container when the
+  # host has no cross toolchain.
+  reproducible_build: {compiled_so_md5: a8d5b23c0c0cf17e645ee17933e187d2}
+  paths_verified: [latency, eval_host, eval_board, ros2]
+  paths_not_verified: [app]
+  ros2: {package: renesas_demo_dexhand_w_sensors, launch: static_tri_cascade.launch.py,
+         result: 'egg 0.9663 at (78,333)-(171,443), inference 12.59 ms'}

@@ -1,28 +1,38 @@
 experiment:
+  # -------------------------------------------------------------------------------------------------
+  # YOLOX-m rock-paper-scissors @640 (3 classes, cut before decode) -> R-Car V4H2, task tvm_cch:
+  # CNNIP for the convolutions, one ARM A76 thread for the small strided-slice tail. No CEVA-SDT
+  # license needed, the DSP stays free.
+  #
+  # The source of truth for the INT8 weights is end2end_patched_quant.onnx, not the FP32 cut model:
+  # exec_config.json in the ROS2 package carries the scales of THIS file, and the three legalization
+  # plugins are already baked into it, so apply_patch stays false.
+  # -------------------------------------------------------------------------------------------------
+  # Two registered names (they must differ - model_registry() reads both trees):
+  #   yolox_rps      APP row,  app_models_requirements.csv  -> action: app
+  #   yolox_rps_cch  BYOM row, byom_requirements.csv        -> compile/latency/eval
   model_name: yolox_rps
-  task: tvm_cdh
+  weights: models/yolox_rps/end2end_patched_quant.onnx
+  preprocess: ''                        # already-quantized input, no calibration pass runs
+  task: tvm_cch
   action: app
+  # action: latency                     # <- compile + board benchmark (per-core cnnip/cpu block)
+  # convert_only: true                  # <- compile to .tar and stop, no board needed
   line: onnx
   target: v4h2
-  weights: models/yolox_rps/end2end_patched_quant.onnx
+
   convert_configs:
     tvm:
-      host: "10.5.5.127"
+      host: "<board_ip>"                # V4H2 Sparrow Hawk (Ubuntu) - change to your board
       user: ubuntu
       passwd: ubuntu
       port: 9090
       ssh_port: 22
       remove_input_quantize: true
       remove_output_dequantize: true
-      rpc_server_auto: false   # Ubuntu board: start the RPC server manually from the py3.10 venv; true would SSH+run the board's py3.12 (no TVM)
+      rpc_server_auto: false            # Ubuntu board: start ~/rpc_server/.venv RPC server manually
       profiler_trace: true
       keep_app_folder: false
     onnxruntime:
       patch:
-        apply_patch: True
-        mode: "manual"
-        plugins:
-          - onnx_reduce_maxpool_kernel
-          - onnx_replace_slice_with_conv
-          - onnx_replace_resize_with_conv
-        custom_plugins: []
+        apply_patch: False              # the plugins are already baked into end2end_patched_quant.onnx

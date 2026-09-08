@@ -1,0 +1,1 @@
+,,,hand_landmark_mediapipe_cch,,models/hand_landmark_mediapipe/hand_landmark_full_op13_sim_quant.onnx,not_available=True,,,,,,,custom,,

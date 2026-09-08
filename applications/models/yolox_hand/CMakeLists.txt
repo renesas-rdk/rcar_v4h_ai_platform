@@ -55,7 +55,7 @@ function(model name)
 	set(MODEL_FILES "${MODEL_FILES};${MODEL_HOME}/${name}.so" PARENT_SCOPE)
 endfunction()
 
-model(model_dsp0)
+model(model)
 model(model_dsp1)
 
 add_custom_target(rcar_app_models DEPENDS ${MODEL_FILES})

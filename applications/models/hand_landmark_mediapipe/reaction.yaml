@@ -1,39 +1,36 @@
 experiment:
+  # -------------------------------------------------------------------------------------------------
+  # MediaPipe hand-landmark regressor @224 -> R-Car V4H2, task tvm_cch: CNNIP for the convolutions,
+  # one ARM A76 thread for the tail. No CEVA-SDT license needed, the DSP stays free.
+  #
+  # remove_output_dequantize must stay false. The ROS2 node
+  # (mediapipe_hand_landmark_model.cpp) looks for a FLOAT landmarks tensor and reports
+  # "could not locate a float landmarks tensor" against an int8 output.
+  #
+  # The source of truth for the INT8 weights is hand_landmark_full_op13_sim_quant.onnx
+  # -------------------------------------------------------------------------------------------------
+  # Two registered names (they must differ - model_registry() reads both trees):
+  #   mediapipe_hand_landmark          APP row,  app_models_requirements.csv  -> action: app
+  #   hand_landmark_mediapipe_cch      BYOM row, byom_requirements.csv        -> compile/latency/eval
   model_name: hand_landmark_mediapipe
-  task: tvm_cdh
+  weights: models/hand_landmark_mediapipe/hand_landmark_full_op13_sim_quant.onnx
+  preprocess: ''                        # already-quantized input, no calibration pass runs
+  task: tvm_cch
   action: app
-  target: v4h2
+  # action: latency                     # <- compile + board benchmark (per-core cnnip/cpu block)
+  # convert_only: true                  # <- compile to .tar and stop, no board needed
   line: onnx
-  # convert_only: true
+  target: v4h2
+
   convert_configs:
-    quantization:
-      calibration_method: Entropy
-      dataset_samples: 400
-      calibration_method: Percentile
-      percentile: 99.9  # Ignore outliers above the 99.9th percentile
-      nodes_to_exclude:
-        - model_1/model/conv_handflag/MatMul;model_1/model/conv_handflag/BiasAdd_Gemm__101
-        - model_1/model/conv_handedness/MatMul;model_1/model/conv_handedness/BiasAdd_Gemm__102
-        - Identity_Gemm__100
-        - Identity_3_Gemm__99
-        - Identity_1
-        - Identity_2
-        - model_1/model/conv_handflag/MatMul_conv_replacement
-        - model_1/model/conv_handedness/MatMul_conv_replacement
-        - Identity_Gemm__100_conv_replacement
-        - Identity_3_Gemm__99_conv_replacement
-      extra-options:
-        calib_num_bins: 2048
-        calib_dataset_stride: 2
-        search_window_threshold: 99.99999
-        fine_grained_search_step: 4
-        long_tail_distribution_countermeasure: MinMax
     tvm:
-      host: <board_ip>
+      host: "<board_ip>"                # V4H2 Sparrow Hawk (Ubuntu) - change to your board
       user: ubuntu
       passwd: ubuntu
       port: 9090
       ssh_port: 22
       remove_input_quantize: true
-      remove_output_dequantize: true
-      rpc_server_auto: false   # Ubuntu board: start the RPC server manually from the py3.10 venv; true would SSH+run the board's py3.12 (no TVM)
+      remove_output_dequantize: false   # the ROS2 node needs float landmark outputs, see above
+      rpc_server_auto: false            # Ubuntu board: start ~/rpc_server/.venv RPC server manually
+      profiler_trace: true
+      keep_app_folder: false

@@ -1,0 +1,49 @@
+experiment:
+  # {{MODEL_NAME}} -> R-Car V4H2, task tvm_cch.
+  #
+  # ONE file drives both flows. Two registered names, which must differ
+  # (model_registry() reads both trees, see docs/KNOWN_ISSUES.md section 7):
+  #   {{MODEL_NAME}}       APP row,  app_models_requirements.csv -> action: app
+  #   {{MODEL_NAME}}_cch   BYOM row, byom_requirements.csv       -> quantize / compile / latency
+  model_name: {{MODEL_NAME}}
+  # model_name: {{MODEL_NAME}}_cch    # <- swap in to quantize/compile or benchmark
+  # name: {{MODEL_NAME}}_cch          # <- and set this, so work_dir/ stays separate
+  weights: models/{{MODEL_NAME}}/{{FP32_ONNX}}
+  preprocess: models/{{MODEL_NAME}}/preprocess.py
+  task: tvm_cch
+  action: app
+  # action: latency                   # <- compile + board benchmark (per-core cnnip/cpu/dsp)
+  # convert_only: true                # <- compile to .tar and stop, no board needed
+  line: onnx
+  target: v4h2
+
+  # Accuracy: `action: eval` is not usable with remove_input_quantize: true
+  # (docs/KNOWN_ISSUES.md section 2). Use the package scripts instead:
+  #   host : python3 models/{{MODEL_NAME}}/scripts/eval_host.py  --onnx <onnx>
+  #   board: python3 models/{{MODEL_NAME}}/scripts/eval_board.py --artifact <so|tar> \
+  #                  --quant-onnx <quant onnx> --host <board-ip>
+
+  convert_configs:
+    quantization:
+      # Nodes that must stay FP32. Empty is a valid answer, but if your head ends in a
+      # Concat(boxes, scores), read docs/KNOWN_ISSUES.md and the yolov8m_chess_640 README first.
+      nodes_to_exclude: []
+
+    tvm:
+      host: <board_ip>
+      user: ubuntu
+      passwd: ubuntu
+      port: 9090
+      ssh_port: 22
+      remove_input_quantize: true
+      remove_output_dequantize: false
+      rpc_server_auto: false          # Ubuntu board: start the 3.10-venv RPC server manually
+      profiler_trace: true
+      keep_app_folder: false
+
+    onnxruntime:
+      patch:
+        apply_patch: True
+        mode: "manual"
+        plugins: []                   # for example onnx_reduce_maxpool_kernel, onnx_split_op_support
+        custom_plugins: []

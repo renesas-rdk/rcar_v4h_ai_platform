@@ -23,8 +23,26 @@ import onnx
 from onnxruntime.quantization import CalibrationDataReader
 from PIL import Image
 
+
+# Calibration images are not shipped with this package, and their location on disk is
+# machine-specific. The environment variable is the only source. See data/DATASETS.md for the
+# link to download the set from.
+def resolve_calib_dir():
+    d = os.environ.get("CALIB_DIR")
+    if not d:
+        raise FileNotFoundError(
+            "calibration dataset location is not set.\n"
+            "  export CALIB_DIR=/path/to/calibration/images\n"
+            "  See data/DATASETS.md for the link to download it from.\n"
+            "  The path resolves inside the compile container, so it must sit under a\n"
+            "  bind-mounted root such as /opt/rcar-xos."
+        )
+    if not os.path.isdir(d):
+        raise FileNotFoundError(f"calibration directory not found: {d!r} (from $CALIB_DIR)")
+    return d
+
+
 # Folder of calibration images and how many to use (first N after sorting).
-CALIB_IMAGE_DIR = "models/yolox_soft/calib200"  # symlinks/copies of the calib200.txt files
 CALIB_SIZE_LIMIT = 200
 INPUT_SIZE = (640, 640)  # (width, height)
 PAD_COLOR = (114, 114, 114)
@@ -138,8 +156,8 @@ class QuantDataReader(CalibrationDataReader):
         data_order="channels_last",
     ):
         if calibration_image_paths is None:
-            calibration_image_paths = [CALIB_IMAGE_DIR]
-        self.calibration_image_paths = calibration_image_paths
+            calibration_image_paths = [resolve_calib_dir()]
+        self.calibration_image_paths = calibration_image_paths or [resolve_calib_dir()]
         self.preprocess = preprocess
         self.data_order = data_order
         self.input_names = _resolve_input_names(deploy_cfg)

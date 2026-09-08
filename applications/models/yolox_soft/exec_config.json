@@ -24,13 +24,13 @@
 		]
 	},
 	"models": {
-		"dsp0": { "file": "yolox_soft/models/model_dsp0.so", "runtime": "tvm" }
+		"model_detect0": { "file": "yolox_soft/models/model_detect0.so", "runtime": "tvm", "input_name": "images" }
 	},
 	"connections": [
-		"in0[0] -> dsp0[0]",
-		"dsp0[0] -> out0[0]",
-		"dsp0[1] -> out0[1]",
-		"dsp0[2] -> out0[2]"
+		"in0[0] -> model_detect0[0]",
+		"model_detect0[0] -> out0[0]",
+		"model_detect0[1] -> out0[1]",
+		"model_detect0[2] -> out0[2]"
 	],
-	"workers": [ "dsp0" ]
+	"workers": [ "model_detect0" ]
 }

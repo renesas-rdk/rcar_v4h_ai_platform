@@ -1,0 +1,110 @@
+# model.yaml, single source of truth for this package.
+# See ../../docs/PACKAGE_LAYOUT.md. Anything not measured is null; never guess.
+schema: 1
+
+name: yolox_hand
+# CMakeLists.txt also calls model(model_dsp1), which exec_config.json neither declares nor
+# connects, so the app build expects a model_dsp1.tar that nothing consumes. Remove that
+# declaration, or add the second model to the execution graph, before using the app flow.
+model_key: model
+byom_name: yolox_hand_cch
+type: OD                      # The application CSV row still declares SS, which denotes semantic
+                              # segmentation. This model is an object detector, so OD here is the
+                              # correct value. The row is left unchanged, because editing it
+                              # changes what REACTION registers and needs a verification run.
+summary: >
+  YOLOX hand detector, single class (6 output channels = 4 box + obj + 1 class).
+
+input:
+  name: images                  # must equal exec_config.json "input_name", KNOWN_ISSUES section 1
+  shape: [1, 3, 640, 640]
+  layout: NCHW
+  color: RGB
+  range: [0, 255]
+  mean: [0.0, 0.0, 0.0]
+  std: [1.0, 1.0, 1.0]
+  resize:
+    kind: letterbox
+    size: 640
+    pad: [114, 114, 114]
+    align: top-left
+  quantize:
+    scale: 1.0
+    zero_point: -128
+
+outputs:
+  - name: /head/Concat_output_0
+    shape: [1, 6, 80, 80]
+    dequantize: {scale: 0.019237153232097626, zero_point: -54}
+  - name: /head/Concat_1_output_0
+    shape: [1, 6, 40, 40]
+    dequantize: {scale: 0.017673784866929054, zero_point: -69}
+  - name: /head/Concat_2_output_0
+    shape: [1, 6, 20, 20]
+    dequantize: {scale: 0.023056235164403915, zero_point: -60}
+
+decode: yolox_3head
+classes: [hand]
+
+compile:
+  task: tvm_cch                 # the only supported backend
+  target: v4h2
+  engine: custom                # reaction/custom-v4h2-cpu:v3.43.0, KNOWN_ISSUES section 5
+  line: onnx
+  remove_input_quantize: true
+  remove_output_dequantize: true
+  nodes_to_exclude: []
+  # This package quantizes HERE, from the FP32 file, because onnx_reduce_maxpool_kernel cannot
+  # rewrite an already-quantized graph and the SPP 13x13/9x9/5x5 pools would survive (18.5 ms
+  # instead of 6.5 ms). Quantizing from FP32 lets the plugin split them into 3x3 pools first.
+  onnx_plugins: [onnx_reduce_maxpool_kernel, onnx_replace_slice_with_conv,
+                 onnx_replace_resize_with_conv]
+  quantization: {calibration_method: MinMax, dataset_samples: 200}
+
+artifacts:
+  source_weights: null
+  fp32_onnx: yolox_hand_op13_fp32.onnx
+  int8_onnx: end2end_patched_quant.onnx   # produced by scripts/compile.sh from the FP32 file;
+                                          # this is what the board runs. The older shipped
+                                          # yolox_hand_op13_sim_quant.onnx is kept because the
+                                          # application CSV row still points at it; its scales
+                                          # agree with this file to ~1e-8.
+  compiled_so: models/model.so    # built by scripts/compile.sh, shipped
+  graph_inputs: ['images']                # scripts/verify_graph.py, 8 nodes
+
+datasets:
+  # Dataset locations are machine-specific and are deliberately not recorded here. Set
+  # $CALIB_DIR and $VALID_DIR when running the scripts. Record the download link below and
+  # in data/DATASETS.md.
+  calibration:
+    url: null                  # TODO: link to download the calibration set
+    count: null
+    note: null
+    env: $CALIB_DIR
+  validation:
+    url: null                  # TODO: link to download the validation set
+    count: null
+    note: null
+    env: $VALID_DIR
+
+# Measured for THIS package by scripts/eval_board.py and REACTION `action: latency`, on the board
+# named below. The package has no labelled validation set, so the metric is agreement with the
+# host INT8 ONNX: it answers "did the boxes survive compilation", not "is the model good".
+# This is the WEAKEST agreement of the seven packages: three of the forty host detections fall
+# under conf 0.25 on the board, and the matched boxes sit at IoU 0.88. It is not a threshold
+# artefact, conf 0.10 gives the same picture (recall 90.57, IoU 0.8726). See README section 2.
+verified:
+  board: {name: Sparrow Hawk, soc: V4H2, os: Ubuntu 24.04}
+  metric: host-vs-board detection agreement   # 150 selected_hands images, conf 0.25, IoU 0.5
+  results: {host_dets: 40, board_dets: 37, matched: 37, recall: 92.50, precision: 100.00,
+            mean_iou: 0.8754, mean_score_delta: 0.1986}
+  latency_ms: {total: 6.87, cnnip: 4.91, cpu: 1.96, dsp: 0.00, n: 100}
+  # scripts/compile.sh reproduces the deployed artifact byte for byte. The linker is part
+  # of that identity: only aarch64-linux-gnu-g++ 13.3.0 reproduces this md5 from the
+  # compiled objects, so compile.sh falls back to the ROS2 cross-build container when the
+  # host has no cross toolchain.
+  reproducible_build: {compiled_so_md5: dfdd65d3cdd14bc43880eb7f637dfadc}
+  paths_verified: [latency, eval_host, eval_board, ros2]
+  paths_not_verified: [app]
+  ros2: {package: rcar_pose_estimation, launch: static_yolox_mediapipe.launch.py,
+         result: 'hand 0.9372 at (668,106), 21 landmarks downstream, inference 6.55 ms'}

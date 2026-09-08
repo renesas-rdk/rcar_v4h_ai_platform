@@ -1,0 +1,34 @@
+{
+	"app-opts": {
+		"frame_per_loop": 1,
+		"number_of_loops": 1,
+		"warmup": true
+	},
+	"compile-opts": {
+		"threads": 1,
+		"stream_input": false,
+		"print_inference": true,
+		"display_output": false
+	},
+	"inputs": {
+		"in0": {
+			"file": "{{MODEL_NAME}}/test_data/{{TEST_IMAGE}}",
+			"quantize": { "scale": 0.0, "zero": -128 }
+		}
+	},
+	"outputs": {
+		"out0": [ {} ]
+	},
+	"models": {
+		"{{MODEL_KEY}}": {
+			"file": "{{MODEL_NAME}}/models/{{MODEL_KEY}}.so",
+			"runtime": "tvm",
+			"input_name": "{{INPUT_NAME}}"
+		}
+	},
+	"connections": [
+		"in0[0] -> {{MODEL_KEY}}[0]",
+		"{{MODEL_KEY}}[0] -> out0[0]"
+	],
+	"workers": [ "{{MODEL_KEY}}" ]
+}

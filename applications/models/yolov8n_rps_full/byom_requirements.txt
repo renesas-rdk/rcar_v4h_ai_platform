@@ -1,0 +1,1 @@
+,,,yolov8n_rps_full_cch,,models/yolov8n_rps_full/yolov8n_rps_full.onnx,not_available=True,,,,,,,custom,,models/yolov8n_rps_full/preprocess.py

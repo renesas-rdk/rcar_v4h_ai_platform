@@ -1,0 +1,91 @@
+# model.yaml, single source of truth for this package.
+# See ../../docs/PACKAGE_LAYOUT.md. Anything not measured is null; never guess.
+schema: 1
+
+name: mediapipe_hand_detector
+model_key: model
+byom_name: mediapipe_hand_detector_cch
+type: OD
+summary: >
+  MediaPipe BlazePalm hand/palm detector at 256x256, SSD-style anchors.
+
+input:
+  name: image                  # must equal exec_config.json "input_name", KNOWN_ISSUES section 1
+  shape: [1, 3, 256, 256]
+  layout: NCHW
+  color: RGB
+  range: [0, 1]
+  mean: [0.0, 0.0, 0.0]
+  std: [1.0, 1.0, 1.0]
+  resize:
+    kind: letterbox
+    size: 256
+    pad: [0, 0, 0]
+    align: center
+  quantize:
+    scale: 0.003921569
+    zero_point: -128
+
+outputs:
+  - name: box_coords
+    shape: [1, 2944, 18]
+    dequantize: {scale: 1.0254031419754028, zero_point: -48}
+  - name: box_scores
+    shape: [1, 2944, 1]
+    dequantize: {scale: 1.7777786254882812, zero_point: 126}
+
+decode: blazepalm_ssd_anchors
+classes: [palm]
+
+compile:
+  task: tvm_cch                 # the only supported backend
+  target: v4h2
+  engine: custom                # reaction/custom-v4h2-cpu:v3.43.0, KNOWN_ISSUES section 5
+  line: onnx
+  remove_input_quantize: true
+  remove_output_dequantize: true
+  nodes_to_exclude: []
+  onnx_plugins: []
+
+artifacts:
+  source_weights: null
+  fp32_onnx: hand_detector_opset18.onnx
+  int8_onnx: hand_detector_opset18_sim_quant.onnx
+  compiled_so: models/model.so    # built by scripts/compile.sh, shipped
+  graph_inputs: ['image', 'p1003', 'p1004', 'p1005', 'p1006', 'p1007', 'p1008']   # 16 nodes; exec_config.json must carry input_name
+
+datasets:
+  # Dataset locations are machine-specific and are deliberately not recorded here. Set
+  # $CALIB_DIR and $VALID_DIR when running the scripts. Record the download link below and
+  # in data/DATASETS.md.
+  calibration:
+    url: null                  # TODO: link to download the calibration set
+    count: null
+    note: 'The recorded build calibrated on the hand-landmark package''s selected_hands set, which
+      holds 224x224 cropped hands while this detector takes 256x256 full frames. Point CALIB_DIR
+      at full-frame images before recording an accuracy number.'
+    env: $CALIB_DIR
+  validation:
+    url: null                  # TODO: link to download the validation set
+    count: null
+    note: null
+    env: $VALID_DIR
+
+# Measured for THIS package by scripts/eval_board.py and REACTION `action: latency`, on the board
+# named below. This model regresses SSD anchor tensors and the package has no labelled set, so
+# the metric is per-output agreement with the host INT8 ONNX.
+verified:
+  board: {name: Sparrow Hawk, soc: V4H2, os: Ubuntu 24.04}
+  metric: host-vs-board tensor agreement, cosine   # 40 images
+  results: {box_coords_cosine: 0.998456, box_coords_mean_abs: 0.75571,
+            box_scores_cosine: 0.999423, box_scores_mean_abs: 1.4899}
+  latency_ms: {total: 2.52, cnnip: 1.70, cpu: 0.82, dsp: 0.00, n: 100}
+  # scripts/compile.sh reproduces the deployed artifact byte for byte. The linker is part
+  # of that identity: only aarch64-linux-gnu-g++ 13.3.0 reproduces this md5 from the
+  # compiled objects, so compile.sh falls back to the ROS2 cross-build container when the
+  # host has no cross toolchain.
+  reproducible_build: {compiled_so_md5: 82166b788688d337ffc56174e8f0e17e}
+  paths_verified: [latency, eval_host, eval_board, ros2]
+  paths_not_verified: [app]
+  ros2: {package: rcar_pose_estimation, launch: static_mediapipe_cascade.launch.py,
+         result: 'palm 0.8554 at (792,284), 21 landmarks downstream'}

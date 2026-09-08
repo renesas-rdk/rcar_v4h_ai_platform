@@ -1,0 +1,1 @@
+,,,mediapipe_hand_detector_cch,,models/mediapipe_hand_detector/hand_detector_opset18_sim_quant.onnx,not_available=True,,,,,,,custom,,

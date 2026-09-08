@@ -25,14 +25,14 @@
 		]
 	},
 	"models": {
-		"dsp0": { "file": "hand_landmark_mediapipe/models/model_dsp0.so", "runtime": "tvm" }
+		"model": { "file": "hand_landmark_mediapipe/models/model.so", "runtime": "tvm", "input_name": "input_1" }
 	},
 	"connections": [
-		"in0[0] -> dsp0[0]",
-		"dsp0[0] -> out0[0]",
-		"dsp0[1] -> out0[1]",
-		"dsp0[2] -> out0[2]",
-		"dsp0[3] -> out0[3]"
+		"in0[0] -> model[0]",
+		"model[0] -> out0[0]",
+		"model[1] -> out0[1]",
+		"model[2] -> out0[2]",
+		"model[3] -> out0[3]"
 	],
-	"workers": [ "dsp0" ]
+	"workers": [ "model" ]
 }

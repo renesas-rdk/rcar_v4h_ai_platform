@@ -1,0 +1,93 @@
+# model.yaml, single source of truth for this package.
+# See ../../docs/PACKAGE_LAYOUT.md. Anything not measured is null; never guess.
+schema: 1
+
+name: yolov8m_chess_640
+model_key: model_chess
+byom_name: yolov8m_chess_640_cch
+type: OD
+summary: >
+  YOLOv8m chess-piece detector, 12 classes at 640x640, plus an image -> detection -> FEN
+  board-state pipeline.
+
+input:
+  name: images                  # must equal exec_config.json "input_name", KNOWN_ISSUES section 1
+  shape: [1, 3, 640, 640]
+  layout: NCHW
+  color: RGB
+  range: [0, 1]                 # /255, no mean/std
+  mean: [0.0, 0.0, 0.0]
+  std: [1.0, 1.0, 1.0]
+  resize:
+    kind: letterbox
+    size: 640
+    pad: [114, 114, 114]
+    align: center
+  quantize:                     # the QuantizeLinear that remove_input_quantize stripped
+    scale: 0.0029065744020044804
+    zero_point: -128
+
+outputs:
+  - name: output0
+    shape: [1, 16, 8400]        # ch 0-3 cx,cy,w,h in 640-px space; 4-15 class scores
+    dequantize: {scale: null, zero_point: null}   # remove_output_dequantize: false -> float out
+
+decode: yolov8_single_head      # sigmoid already applied in-graph
+classes: [black-bishop, black-king, black-knight, black-pawn, black-queen, black-rook,
+          white-bishop, white-king, white-knight, white-pawn, white-queen, white-rook]
+
+compile:
+  task: tvm_cch                 # the only supported backend
+  target: v4h2
+  engine: custom                # reaction/custom-v4h2-cpu:v3.43.0, KNOWN_ISSUES section 5
+  line: onnx
+  remove_input_quantize: true
+  remove_output_dequantize: false
+  # Verbatim from the yolov8n_rps_full reference. Concat_3 + Concat_2 are load-bearing, and
+  # /model.22/dfl/Softmax is deliberately absent: it must stay INT8, because an FP32 Softmax
+  # falls back to CNNIP sample software and runs about 100 times slower.
+  nodes_to_exclude: ["/model.22/Concat_3", "/model.22/Sigmoid", "/model.22/Mul_2",
+                     "/model.22/Concat_2", "/model.22/Div_1", "/model.22/Sub_1",
+                     "/model.22/Add_2", "/model.22/Add_1", "/model.22/Sub",
+                     "/model.22/Slice_1", "/model.22/Slice", "/model.22/dfl/Reshape_1",
+                     "/model.22/dfl/conv/Conv"]
+  onnx_plugins: [onnx_reduce_maxpool_kernel, onnx_split_op_support]
+
+artifacts:
+  source_weights: best.pt
+  fp32_onnx: yolov8m_chess_640.onnx
+  int8_onnx: end2end_patched_quant.onnx
+  compiled_so: models/model_chess.so
+  # cch materializes the CPU tail's constants as graph params, which graph_executor counts as
+  # inputs. Select the image BY NAME. Verify with scripts/verify_graph.py. KNOWN_ISSUES section 1.
+  graph_inputs: [images, p1425, p1426, p1427, p1428]
+
+datasets:
+  # Dataset locations are machine-specific and are deliberately not recorded here. Set
+  # $CALIB_DIR and $VALID_DIR when running the scripts. Record the download link below and
+  # in data/DATASETS.md.
+  calibration:
+    url: null                  # TODO: link to download the calibration set
+    count: 200
+    note: resolved inside the compile container, so it must sit under a bind-mounted root
+    env: $CALIB_DIR
+  validation:
+    url: null                  # TODO: link to download the validation set
+    count: 93
+    note: images/ + labels/ (YOLO txt). Held out from the calibration set
+    env: $VALID_DIR
+
+verified:
+  board: {name: Sparrow Hawk, soc: V4H2, os: Ubuntu 24.04}
+  metric: mAP@0.5                       # 101-point interpolated AP, see scripts/common.py
+  results: {host_fp32: 96.05, host_int8: 95.63, board: 95.53}
+  latency_ms: {total: 21.34, cnnip: 10.76, cpu: 10.58, dsp: 0.00, n: 100}   # re-measured 21.70
+  # scripts/compile.sh reproduces the deployed artifact byte for byte. The linker is part
+  # of that identity: only aarch64-linux-gnu-g++ 13.3.0 reproduces this md5 from the
+  # compiled objects, so compile.sh falls back to the ROS2 cross-build container when the
+  # host has no cross toolchain.
+  reproducible_build: {compiled_so_md5: d74674059fe20c86ffb5dfa4a81bdd18}
+  paths_verified: [latency, eval_host, eval_board, ros2]
+  paths_not_verified: [app]
+  ros2: {package: rcar_chess_pieces_detection, launch: static_chess_pieces_detection_yolov8_w_fen.launch.py,
+         result: 'FEN 3BN3/P2P2PP/R1b1PN2/1P1pkPrB/P1K2pnp/2rp2q1/ppp2nRp/2Q1b3, 32/32 pieces'}

@@ -1,0 +1,70 @@
+# yolox_rps
+
+A YOLOX-m rock-paper-scissors hand-gesture detector for R-Car V4H2. It classifies three
+classes at 640x640 resolution, from a model cut before the decode stage.
+
+For layout and conventions, see [PACKAGE_LAYOUT.md](../../docs/PACKAGE_LAYOUT.md). For
+machine-readable facts, see [model.yaml](model.yaml). Where this README and `model.yaml`
+disagree, `model.yaml` is correct.
+
+## 1. Specification
+
+Table 1 describes the model interface.
+
+Table 1. Model interface
+
+| Property | Value |
+| --- | --- |
+| Input | `images`, shape `[1, 3, 640, 640]`, RGB CHW float32 in the range `[0, 255]` |
+| Preprocessing | Letterbox to 640x640, pad color `(114,114,114)`, aligned top-left |
+| Output | Three raw heads: `[1,8,80,80]`, `[1,8,40,40]`, and `[1,8,20,20]`, at strides 8, 16, and 32 |
+| Decoding | Channels are `[tx, ty, tw, th, obj, cls0.cls2]`, decoded as for any cut YOLOX head. |
+| Backend | `tvm_cch` |
+| Classes | `paper`, `rock`, `scissors` |
+
+## 2. Results
+
+Measured on a Sparrow Hawk V4H2 (Ubuntu 24.04).
+
+This package has no labelled validation set, so there is no mAP. The metric is agreement with
+the host INT8 ONNX over 40 COCO `train2017` images at conf 0.25 and an Intersection over
+Union (IoU) threshold of 0.5: it answers whether
+the boxes survive compilation, not whether the model is good. Point `$VALID_DIR` at a labelled
+directory and `scripts/eval_board.py` reports mAP@0.5 for host and board as well.
+
+Table 2 gives the measured result.
+
+Table 2. Measured agreement and board latency
+
+| Quantity | Value |
+| --- | --- |
+| Host detections (`end2end_patched_quant.onnx`) | 55 |
+| Board detections (`models/model_detect0.so`) | 55 |
+| Recall / precision against the host | 98.18% / 98.18% |
+| Mean IoU of matched boxes | 0.9634 |
+| Mean absolute score difference | 0.0275 |
+| Board inference | 5.54 ms = cnnip 4.38 + cpu 1.16 + dsp 0.00, n = 100 |
+
+Verified paths: `latency`, `scripts/eval_host.py`, `scripts/eval_board.py`, and ROS2. Not
+verified: the `app` action.
+
+## 3. Package layout
+
+```
+yolox_rps/
+|-- README.md, model.yaml
+|-- reaction.yaml                    compile and app recipe
+|-- exec_config.json                 app execution graph
+|-- CMakeLists.txt                   declares model(model_detect0)
+|-- prepostproc.cc                   board-side preprocessing and postprocessing
+|-- preprocess.py                    INT8 calibration reader
+|-- app_models_requirements.txt      application CSV row
+|-- byom_requirements.txt            BYOM CSV row
+|-- scripts/                         install.sh, compile.sh, verify_graph.py
+|-- models/model_detect0.so          compiled tvm_cch module, aarch64, 5.54 ms
+|-- yolox_rps_cut.onnx
+|-- end2end_patched_quant.onnx
+|-- test_data/
+`-- data/DATASETS.md
+```
+

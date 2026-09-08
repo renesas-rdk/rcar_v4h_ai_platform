@@ -1,1 +1,1 @@
-,SS,mediapipe_hand_landmark,,models/mediapipe_hand_landmark/hand_landmark_detector_opset18_sim_quant.onnx,not_available=True,,,"remove_input_quantize=True,remove_output_dequantize=True",,,,custom,,
+,SS,hand_landmark_mediapipe,,models/hand_landmark_mediapipe/hand_landmark_full_op13_sim_quant.onnx,not_available=True,,,"remove_input_quantize=True,remove_output_dequantize=False",,,,custom,,

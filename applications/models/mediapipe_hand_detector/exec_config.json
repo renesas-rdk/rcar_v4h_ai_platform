@@ -23,12 +23,12 @@
 		]
 	},
 	"models": {
-		"dsp0": { "file": "mediapipe_hand_detector/models/model_dsp0.so", "runtime": "tvm" }
+		"model": { "file": "mediapipe_hand_detector/models/model.so", "runtime": "tvm", "input_name": "image" }
 	},
 	"connections": [
-		"in0[0] -> dsp0[0]",
-		"dsp0[0] -> out0[0]",
-		"dsp0[1] -> out0[1]"
+		"in0[0] -> model[0]",
+		"model[0] -> out0[0]",
+		"model[1] -> out0[1]"
 	],
-	"workers": [ "dsp0" ]
+	"workers": [ "model" ]
 }

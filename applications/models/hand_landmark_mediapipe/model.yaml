@@ -1,0 +1,105 @@
+# model.yaml, single source of truth for this package.
+# See ../../docs/PACKAGE_LAYOUT.md. Anything not measured is null; never guess.
+schema: 1
+
+name: hand_landmark_mediapipe
+model_key: model
+byom_name: hand_landmark_mediapipe_cch
+type: CLS
+summary: >
+  MediaPipe hand-landmark regressor at 224x224: 21 3-D landmarks plus handflag/handedness.
+
+input:
+  name: input_1                  # must equal exec_config.json "input_name", KNOWN_ISSUES section 1
+  shape: [1, 3, 224, 224]
+  layout: NCHW
+  color: RGB
+  range: [0, 1]
+  mean: [0.0, 0.0, 0.0]
+  std: [1.0, 1.0, 1.0]
+  resize:
+    kind: stretch
+    size: 224
+    pad: [0, 0, 0]
+    align: stretch
+  quantize:
+    scale: 0.003921568859368563
+    zero_point: -128
+
+outputs:
+  - name: Identity
+    shape: [1, 63]
+    dequantize: {scale: 0.666671872138977, zero_point: -118}
+  - name: Identity_1
+    shape: [1, 1]
+    dequantize: {scale: 0.00011117692338302732, zero_point: -128}
+  - name: Identity_2
+    shape: [1, 1]
+    dequantize: {scale: 0.002750149928033352, zero_point: -128}
+  - name: Identity_3
+    shape: [1, 63]
+    dequantize: {scale: 0.00036618547164835036, zero_point: -27}
+
+decode: landmark_21x3
+classes: []
+
+compile:
+  task: tvm_cch                 # the only supported backend
+  target: v4h2
+  engine: custom                # reaction/custom-v4h2-cpu:v3.43.0, KNOWN_ISSUES section 5
+  line: onnx
+  remove_input_quantize: true
+  # must stay false: the ROS2 node needs float landmark tensors, an int8 output makes it report
+  # "could not locate a float landmarks tensor". 
+  remove_output_dequantize: false
+  # Empty because the compile input is already quantized, so quantization never runs.
+  # Provenance of the shipped INT8 file: it was produced with a nodes_to_exclude list of ten
+  # Gemm and Identity nodes covering the conv_handflag and conv_handedness heads and their
+  # convolution replacements, with calibration_method Percentile and percentile 99.9. Start
+  # from that recipe if you ever re-quantize from hand_landmark_full.onnx.
+  nodes_to_exclude: []
+  onnx_plugins: []
+
+artifacts:
+  source_weights: null
+  fp32_onnx: hand_landmark_full.onnx
+  int8_onnx: hand_landmark_full_op13_sim_quant.onnx
+  compiled_so: models/model.so    # built by scripts/compile.sh, shipped
+  graph_inputs: ['input_1', 'p710', 'p711', 'p712', 'p713', 'p714', 'p715', 'p716', 'p717']  # 15 nodes; exec_config.json must carry input_name
+
+datasets:
+  # Dataset locations are machine-specific and are deliberately not recorded here. Set
+  # $CALIB_DIR and $VALID_DIR when running the scripts. Record the download link below and
+  # in data/DATASETS.md.
+  calibration:
+    url: null                  # TODO: link to download the calibration set
+    count: null
+    note: null
+    env: $CALIB_DIR
+  validation:
+    url: null                  # TODO: link to download the validation set
+    count: null
+    note: null
+    env: $VALID_DIR
+
+# Measured for THIS package by scripts/eval_board.py and REACTION `action: latency`, on the board
+# named below. This model regresses landmark tensors and the package has no labelled set, so the
+# metric is per-output agreement with the host INT8 ONNX. Identity and Identity_3 hold the 21
+# landmarks in 224-pixel space, so their mean_abs is in pixels.
+verified:
+  board: {name: Sparrow Hawk, soc: V4H2, os: Ubuntu 24.04}
+  metric: host-vs-board tensor agreement, cosine   # 40 images
+  results: {Identity_cosine: 0.999615, Identity_mean_abs: 1.369,
+            Identity_1_cosine: 0.999441, Identity_1_mean_abs: 0.0063451,
+            Identity_2_cosine: 0.996567, Identity_2_mean_abs: 0.028991,
+            Identity_3_cosine: 0.981447, Identity_3_mean_abs: 0.0027905}
+  latency_ms: {total: 1.63, cnnip: 0.90, cpu: 0.73, dsp: 0.00, n: 100}
+  # scripts/compile.sh reproduces the deployed artifact byte for byte. The linker is part
+  # of that identity: only aarch64-linux-gnu-g++ 13.3.0 reproduces this md5 from the
+  # compiled objects, so compile.sh falls back to the ROS2 cross-build container when the
+  # host has no cross toolchain.
+  reproducible_build: {compiled_so_md5: 71b9b89f14c451de53b3646fd103d362}
+  paths_verified: [latency, eval_host, eval_board, ros2]
+  paths_not_verified: [app]
+  ros2: {package: rcar_pose_estimation, launch: static_mediapipe_cascade.launch.py,
+         result: '21 landmarks per frame, inference 1.83 ms'}

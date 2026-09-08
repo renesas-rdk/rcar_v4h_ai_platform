@@ -16,7 +16,7 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
-// ── RPS model constants ───────────────────────────────────────────────────────
+// --- RPS model constants ---------------------------------------------------------------------
 static constexpr int   kNumClasses    = 3;
 static const char*     kClassNames[]  = {"paper", "rock", "scissors"};
 // BGR colours: paper=green, rock=blue, scissors=red
@@ -30,7 +30,7 @@ static constexpr float kIouThreshold  = 0.45f;
 static constexpr float kMinBoxSize    = 5.0f;
 static constexpr int   kInputSlots    = 4;
 
-// ── shared state ──────────────────────────────────────────────────────────────
+// --- shared state ----------------------------------------------------------------------------
 static std::mutex g_image_mutex;
 
 struct ImageContext {
@@ -44,14 +44,14 @@ struct ImageContext {
 static std::vector<ImageContext> g_image_contexts(8);
 static std::atomic<int>          g_filecount{0};
 
-// ── detection struct ──────────────────────────────────────────────────────────
+// --- detection struct ------------------------------------------------------------------------
 struct Detection {
   float x1, y1, x2, y2;
   float score;
   int   class_id;
 };
 
-// ── quantization helper ───────────────────────────────────────────────────────
+// --- quantization helper ---------------------------------------------------------------------
 static float read_as_float(const OutputInfo& oi, int idx) {
   switch (oi.type) {
     case IDP_TYPE_FLOAT:
@@ -73,7 +73,7 @@ static float read_as_float(const OutputInfo& oi, int idx) {
   }
 }
 
-// ── IoU / NMS ─────────────────────────────────────────────────────────────────
+// --- IoU / NMS -------------------------------------------------------------------------------
 static float iou(const Detection& a, const Detection& b) {
   float xx1 = std::max(a.x1, b.x1);
   float yy1 = std::max(a.y1, b.y1);
@@ -104,7 +104,7 @@ static std::vector<Detection> nms(const std::vector<Detection>& dets, float iou_
   return keep;
 }
 
-// ── YOLOX head decoder ────────────────────────────────────────────────────────
+// --- YOLOX head decoder ----------------------------------------------------------------------
 // Input layout: [1, C, H, W] where C = 4 + 1 + num_classes = 8 for RPS.
 // obj and cls values are already sigmoid-activated inside the ONNX graph
 // (cut at the Concat nodes, after the sigmoid ops).
@@ -174,7 +174,7 @@ static std::vector<Detection> decode_yolox_head(const OutputInfo& oi) {
   return out;
 }
 
-// ── letterbox (top-left placement, pad_x = pad_y = 0) ────────────────────────
+// --- letterbox (top-left placement, pad_x = pad_y = 0) ---------------------------------------
 // Matches YOLOX's preproc() in data_augment.py used during training.
 struct LetterboxResult {
   cv::Mat image;
@@ -201,7 +201,7 @@ static LetterboxResult letterbox(const cv::Mat& src, int target_w, int target_h)
   return result;
 }
 
-// ── preprocess ────────────────────────────────────────────────────────────────
+// --- preprocess ------------------------------------------------------------------------------
 // Load image, BGR->RGB, letterbox to 640x640, quantize float->int8.
 // Quantization: int8 = round(uint8 / scale_factor) + zero_point,
 // clipped to [-128, 127].
@@ -258,7 +258,7 @@ void preprocess_input(const char* model_name, const int input_idx, void* input,
   }
 }
 
-// ── coordinate remapping ──────────────────────────────────────────────────────
+// --- coordinate remapping --------------------------------------------------------------------
 static float map_x_to_original(float x, const ImageContext& ctx) {
   if (ctx.original_image.empty()) return x;
   float mapped = (x - static_cast<float>(ctx.pad_x)) / ctx.scale;
@@ -271,7 +271,7 @@ static float map_y_to_original(float y, const ImageContext& ctx) {
   return std::max(0.0f, std::min(mapped, static_cast<float>(ctx.original_image.rows - 1)));
 }
 
-// ── draw & save ───────────────────────────────────────────────────────────────
+// --- draw & save -----------------------------------------------------------------------------
 static void draw_and_save_bboxes(const std::vector<Detection>& dets, int output_idx) {
   cv::Mat       image_to_draw;
   ImageContext  ctx;
@@ -344,7 +344,7 @@ static void draw_and_save_bboxes(const std::vector<Detection>& dets, int output_
     std::cout << "[yolox_rps] Saved: " << filename.str() << std::endl;
 }
 
-// ── postprocess ───────────────────────────────────────────────────────────────
+// --- postprocess -----------------------------------------------------------------------------
 void postprocess_output(const char* model_name, std::vector<OutputInfo>& output_info) {
   if (output_info.empty()) {
     std::cerr << "[yolox_rps] No outputs received." << std::endl;

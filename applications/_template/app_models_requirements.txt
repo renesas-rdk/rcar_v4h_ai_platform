@@ -1,0 +1,1 @@
+,{{TYPE}},{{MODEL_NAME}},models/{{MODEL_NAME}}/{{INT8_ONNX}},not_available=True,,"remove_input_quantize=True,remove_output_dequantize=False",,custom,

@@ -36,11 +36,6 @@ static constexpr float kMinBoxSize = 5.0f;
 static constexpr int kImageSize   = 640;    // model input size
 static constexpr int kNumClasses  = 3;      // RPS: 3 classes (paper, rock, scissor)
 
-// // If your model outputs raw logits and thresholding happens before sigmoid,
-// // enable mode as needed. Since exact enum is not provided in context, keep simple flags.
-// static constexpr bool kPredictionNeedsSigmoid = true;
-// static constexpr bool kThresholdOnLogit       = false;
-
 struct Detection {
   float x1;
   float y1;

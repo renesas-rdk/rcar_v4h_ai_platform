@@ -1,83 +1,70 @@
-# `yolox_soft` — YOLOX-m soft-object detector (5 classes) on R-Car V4H2
+# yolox_soft
 
-YOLOX-m cut before the decode stage, detecting 5 soft objects:
-`carrot, coke, egg, pp_cup, sponge`.
+A YOLOX-m soft-object detector for R-Car V4H2. It classifies five classes at 640x640
+resolution, from a model cut before the decode stage.
 
-| | |
+For layout and conventions, see [PACKAGE_LAYOUT.md](../../docs/PACKAGE_LAYOUT.md). For
+machine-readable facts, see [model.yaml](model.yaml). Where this README and `model.yaml`
+disagree, `model.yaml` is correct.
+
+## 1. Specification
+
+Table 1 describes the model interface.
+
+Table 1. Model interface
+
+| Property | Value |
 | --- | --- |
-| Input | `images` `[1, 3, 640, 640]`, **RGB CHW float32 in [0, 255]** (no `/255`, no mean/std) |
-| Letterbox | 640×640, pad colour `(114, 114, 114)`, **top-left aligned** |
-| Outputs | 3 raw heads `[1, 10, 80, 80]` / `[1, 10, 40, 40]` / `[1, 10, 20, 20]` (strides 8 / 16 / 32) |
-| Channels | `[tx, ty, tw, th, obj, cls0..cls4]` — **`obj`/`cls` are already sigmoid-activated in-graph** |
-| Decode | `cx=(tx+gx)*stride`, `cy=(ty+gy)*stride`, `bw=exp(tw)*stride`, `bh=exp(th)*stride`, `score=obj*max(cls)` |
-| Backend | `tvm_cdh` (CNNIP + DSP) |
+| Input | `images`, shape `[1, 3, 640, 640]`, RGB CHW float32 in the range `[0, 255]` |
+| Preprocessing | Letterbox to 640x640, pad color `(114,114,114)`, aligned top-left |
+| Output | Three raw heads: `[1,10,80,80]`, `[1,10,40,40]`, and `[1,10,20,20]`, at strides 8, 16, and 32 |
+| Decoding | Channels are `[tx, ty, tw, th, obj, cls0.cls4]`. The graph applies sigmoid to `obj` and `cls` internally. Compute `cx=(tx+gx)*stride`, `cy=(ty+gy)*stride`, `bw=exp(tw)*stride`, `bh=exp(th)*stride`, and `score=obj*max(cls)`. |
+| Backend | `tvm_cch` |
+| Classes | `carrot`, `coke`, `egg`, `pp_cup`, `sponge` |
 
-Class order is the alphabetical roboflow order taken from the dataset's
-`_annotations.coco.json` (category ids 1–5 → model class ids 0–4).
+## 2. Results
 
-## Files
+Measured on a Sparrow Hawk V4H2 (Ubuntu 24.04).
 
-| File | Notes |
+This package has no labelled validation set, so there is no mAP. The metric is agreement with
+the host INT8 ONNX over 40 of the 200 calibration images at conf 0.25 and an Intersection over Union (IoU)
+threshold of 0.5: it answers
+whether the boxes survive compilation, not whether the model is good. Point `$VALID_DIR` at a
+labelled directory and `scripts/eval_board.py` reports mAP@0.5 for host and board as well.
+
+Table 2 gives the measured result.
+
+Table 2. Measured agreement and board latency
+
+| Quantity | Value |
 | --- | --- |
-| `yolox_m_soft_cut.onnx` | Source FP32 model, **opset 11** (as exported) |
-| `end2end_patched_quant.onnx` | INT8 QDQ, plugin-patched — this is what gets compiled |
-| `reaction.yaml` | `action: app` config (this repo's standard flow) |
-| `reaction_compile.yaml` | Config used to produce the shipped artifacts (`convert_only`, DSP core 0) |
-| `reaction_compile_dsp2.yaml` | Same, re-pinned to **DSP core 2** (reuses the quantized onnx, skips PTQ) |
-| `app_models_requirements.txt` | CSV row for `register/application/config/app_models_requirements.csv` |
-| `exec_config.json` | Runtime DAG — 1 input, 3 dequantized outputs, 1 DSP worker |
-| `CMakeLists.txt` | Copied verbatim from `yolox_rps` (fully generic; only `model(model_dsp0)`) |
-| `prepostproc.cc` | On-board C++ pre/post — adapted from `yolox_rps`, see caveat below |
-| `preprocess.py` | Calibration preprocessing (`QuantDataReader`) |
-| `pc_verify.py` | Host FP32-vs-INT8 detection comparison |
-| `calib200.txt` | The exact 200 calibration filenames used (seed 1337) |
-| `test_soft_objects.jpg` | Demo input (640×480, contains egg / sponge / 2× pp_cup) |
+| Host detections (`end2end_patched_quant.onnx`) | 88 |
+| Board detections (`models/model_detect0.so`) | 88 |
+| Recall / precision against the host | 100.00% / 100.00% |
+| Mean IoU of matched boxes | 0.9802 |
+| Mean absolute score difference | 0.0104 |
+| Board inference | 11.80 ms = cnnip 10.75 + cpu 1.05 + dsp 0.00, n = 100 |
 
-## Quantization parameters
+Verified paths: `latency`, `scripts/eval_host.py`, `scripts/eval_board.py`, and ROS2. Not
+verified: the `app` action.
 
-Read from `end2end_patched_quant.onnx`; these are what `exec_config.json` carries.
+## 3. Package layout
 
-| Tensor | scale | zero |
-| --- | --- | --- |
-| input `images` | `1.0` | `-128` |
-| out0 (80×80) | `0.020663779228925705` | `-56` |
-| out1 (40×40) | `0.018724771216511726` | `-60` |
-| out2 (20×20) | `0.01949669048190117` | `-58` |
-
-## Reproducing the artifacts
-
-The source ONNX is opset 11; HyCo wants 13–17, so convert first (the intermediate
-is not shipped — it is one line):
-
-```python
-import onnx
-from onnx import version_converter
-m = version_converter.convert_version(onnx.load("yolox_m_soft_cut.onnx"), 13)
-m.ir_version = 8
-onnx.save(m, "yolox_m_soft_cut_op13.onnx")
+```
+yolox_soft/
+|-- README.md, model.yaml
+|-- reaction.yaml                    compile and app recipe
+|-- exec_config.json                 app execution graph
+|-- CMakeLists.txt                   declares model(model_detect0)
+|-- prepostproc.cc                   board-side preprocessing and postprocessing
+|-- preprocess.py                    INT8 calibration reader
+|-- app_models_requirements.txt      application CSV row
+|-- byom_requirements.txt            BYOM CSV row
+|-- scripts/                         install.sh, compile.sh, verify_graph.py
+|-- models/model_detect0.so          compiled tvm_cch module, aarch64, 11.8 ms
+|-- yolox_m_soft_cut.onnx
+|-- end2end_patched_quant.onnx
+|-- test_data/
+`-- data/DATASETS.md
 ```
 
-Then, from the REACTION root, with the package copied to `models/yolox_soft/` and
-`calib200/` populated from `calib200.txt`:
-
-```bash
-reaction start --ryaml models/yolox_soft/reaction_compile.yaml       # DSP core 0
-reaction start --ryaml models/yolox_soft/reaction_compile_dsp2.yaml  # DSP core 2
-```
-
-Both need a BYOM row in `register/configs/byom/byom_requirements.csv`, keyed on
-`yolox_soft_byom` / `yolox_soft_byom_dsp2`. The BYOM name **must differ from the app
-name** `yolox_soft`: `model_registry()` scans `register/configs/**`, which includes
-the BYOM CSV, so a shared name collides. The `action: app` flow (`reaction.yaml`)
-uses `app_models_requirements.txt` instead.
-
-> These two yamls were run as `yolox_soft_v2` / `yolox_soft_v2_dsp2` with paths under
-> `models/yolox_soft_v2/`; only the names and paths were repointed to this package's
-> layout. The compile settings that determine the artifacts are unchanged.
-
-Link the resulting `.tar` into a loadable `.so` for an **Ubuntu** board:
-
-```bash
-tar -xf end2end_patched_quant.tar -C /tmp/link && cd /tmp/link
-aarch64-linux-gnu-g++ -shared -o model_dsp0.so devc.o lib0.o
-```

@@ -1,0 +1,95 @@
+# model.yaml, single source of truth for this package.
+# See ../../docs/PACKAGE_LAYOUT.md. Anything not measured is null; never guess.
+schema: 1
+
+name: yolov8n_rps_full
+model_key: model_detect0
+byom_name: yolov8n_rps_full_cch
+type: OD
+summary: >
+  YOLOv8n rock-paper-scissors hand-gesture detector, 3 classes at 640x640.
+
+input:
+  name: images                  # must equal exec_config.json "input_name", KNOWN_ISSUES section 1
+  shape: [1, 3, 640, 640]
+  layout: NCHW
+  color: RGB
+  range: [0, 1]                 # /255, no mean/std
+  mean: [0.0, 0.0, 0.0]
+  std: [1.0, 1.0, 1.0]
+  resize:
+    kind: letterbox
+    size: 640
+    # BLACK padding. preprocess.py and scripts/common.py agree; prepostproc.cc pads
+    # (114,114,114). That divergence is real and unresolved. It does not affect the recorded
+    # numbers, because both evaluation scripts use the Python letterbox, but it does affect
+    # the app and C++ path. Fix it and re-measure together.
+    pad: [0, 0, 0]
+    align: center
+  quantize:
+    scale: 0.0036447520833462477
+    zero_point: -128
+
+outputs:
+  - name: output0
+    shape: [1, 7, 8400]         # ch 0-3 cx,cy,w,h in 640-px space; 4-6 class scores
+    dequantize: {scale: null, zero_point: null}   # remove_output_dequantize: false -> float out
+
+decode: yolov8_single_head      # sigmoid already applied in-graph
+classes: [paper, rock, scissor]
+
+compile:
+  task: tvm_cch
+  target: v4h2
+  engine: custom                # reaction/custom-v4h2-cpu:v3.43.0, KNOWN_ISSUES section 5
+  line: onnx
+  remove_input_quantize: true
+  # The reference package's own app row and reaction.yaml both say false. The row registered
+  # in register/application/config/app_models_requirements.csv says `True`. That
+  # contradiction is unresolved. Reconcile it before trusting a rebuild through the app flow.
+  remove_output_dequantize: false
+  nodes_to_exclude: ["/model.22/Concat_3", "/model.22/Sigmoid", "/model.22/Mul_2",
+                     "/model.22/Concat_2", "/model.22/Div_1", "/model.22/Sub_1",
+                     "/model.22/Add_2", "/model.22/Add_1", "/model.22/Sub",
+                     "/model.22/Slice_1", "/model.22/Slice", "/model.22/dfl/Reshape_1",
+                     "/model.22/dfl/conv/Conv"]
+  onnx_plugins: [onnx_reduce_maxpool_kernel, onnx_split_op_support]
+
+artifacts:
+  source_weights: null
+  fp32_onnx: yolov8n_rps_full.onnx
+  int8_onnx: end2end_patched_quant.onnx
+  compiled_so: models/model_detect0.so
+  # p1107 has shape [1,3,80,80] -- the counter-example that proves you must never detect the
+  # image input by shape. KNOWN_ISSUES section 1.
+  graph_inputs: [images, p1107, p1108, p1109, p1110]
+
+datasets:
+  # Dataset locations are machine-specific and are deliberately not recorded here. Set
+  # $CALIB_DIR and $VALID_DIR when running the scripts. Record the download link below and
+  # in data/DATASETS.md.
+  calibration:
+    url: null                  # TODO: link to download the calibration set
+    count: 150
+    note: resolved inside the compile container, so it must sit under a bind-mounted root
+    env: $CALIB_DIR
+  validation:
+    url: null                  # TODO: link to download the validation set
+    count: 150
+    note: the same images as the calibration set. The mAP below is a host-vs-board agreement check, not a generalization estimate -- which is why INT8 scores above FP32
+    env: $VALID_DIR
+
+verified:
+  board: {name: Sparrow Hawk, soc: V4H2, os: Ubuntu 24.04}
+  metric: mAP@0.8               # 101-point interpolated AP, conf 0.5, IoU 0.8
+  results: {host_fp32: 98.35, host_int8: 99.01, board: 99.01}
+  latency_ms: {total: 12.51, cnnip: 2.43, cpu: 10.08, dsp: 0.00, n: 100}   # re-measured 12.52
+  # scripts/compile.sh reproduces the deployed artifact byte for byte. The linker is part
+  # of that identity: only aarch64-linux-gnu-g++ 13.3.0 reproduces this md5 from the
+  # compiled objects, so compile.sh falls back to the ROS2 cross-build container when the
+  # host has no cross toolchain.
+  reproducible_build: {compiled_so_md5: 21cd45ec0e5415dbc86d57792c9cb562}
+  paths_verified: [latency, eval_host, eval_board, ros2]
+  paths_not_verified: [app]
+  ros2: {package: rcar_object_detection, launch: static_yolov8_rps.launch.py,
+         result: 'scissor 0.9273 at (363,172)-(566,414), inference 12.62-12.81 ms'}

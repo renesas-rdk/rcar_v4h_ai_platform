@@ -1,0 +1,1 @@
+,,{{MODEL_NAME}}_cch,models/{{MODEL_NAME}}/{{FP32_ONNX}},not_available=True,,,,custom,models/{{MODEL_NAME}}/preprocess.py

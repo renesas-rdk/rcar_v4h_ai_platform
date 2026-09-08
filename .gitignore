@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# REACTION build/staging output (never belongs in a package)
+work_dir/
+*.tar
+*.o
+
+# Editor / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# REACTION scratch
+.pkl_memoize_py3/
+output_verify/

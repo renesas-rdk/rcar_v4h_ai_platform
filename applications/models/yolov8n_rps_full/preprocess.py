@@ -1,9 +1,27 @@
 import os
 
-import cv2
 import numpy as np
 from onnxruntime.quantization import CalibrationDataReader
 from PIL import Image
+
+
+# Calibration images are not shipped with this package, and their location on disk is
+# machine-specific. The environment variable is the only source. See data/DATASETS.md for the
+# link to download the set from.
+def resolve_calib_dir():
+    d = os.environ.get("CALIB_DIR")
+    if not d:
+        raise FileNotFoundError(
+            "calibration dataset location is not set.\n"
+            "  export CALIB_DIR=/path/to/calibration/images\n"
+            "  See data/DATASETS.md for the link to download it from.\n"
+            "  The path resolves inside the compile container, so it must sit under a\n"
+            "  bind-mounted root such as /opt/rcar-xos."
+        )
+    if not os.path.isdir(d):
+        raise FileNotFoundError(f"calibration directory not found: {d!r} (from $CALIB_DIR)")
+    return d
+
 
 
 def letterbox_transform(image, target_size):
@@ -62,7 +80,6 @@ def pillar_box_transform(image, target_size, padding_color=(0, 0, 0)):
 def preprocess_image(image_path, preprocess, data_order="channels_last"):
     image_data = None
     ext = os.path.splitext(image_path)[1]
-    # opencv_load = False
     pil_load = True
     normalization = True
 
@@ -85,7 +102,6 @@ def preprocess_image(image_path, preprocess, data_order="channels_last"):
             else:
                 img = pillar_box_transform(image, (640, 640))
             image = np.array(img)
-            # image = np.array(cv2.imread(image_path, cv2.IMREAD_COLOR))
 
         image_data = np.asarray(image).astype(np.float32)
         if preprocess:
@@ -138,13 +154,11 @@ class QuantDataReader(CalibrationDataReader):
         self,
         deploy_cfg,
         model_cfg,
-        calibration_image_paths=[
-            "/opt/rcar-xos/v3.43.0/tools/hyco/reaction/models/yolov8n_rps_full/rps_calibration_data/images"
-        ],  # modify this path pointing to the dataset folder
+        calibration_image_paths=None,
         preprocess=True,
         data_order="channels_last",
     ):
-        self.calibration_image_paths = calibration_image_paths
+        self.calibration_image_paths = calibration_image_paths or [resolve_calib_dir()]
         self.preprocess_flag = True
         self.enum_data_dicts = []
         self.datasize = 0

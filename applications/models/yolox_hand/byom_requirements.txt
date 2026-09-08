@@ -1,0 +1,1 @@
+,,,yolox_hand_cch,,models/yolox_hand/yolox_hand_op13_fp32.onnx,not_available=True,,,,,,,custom,,models/yolox_hand/preprocess.py

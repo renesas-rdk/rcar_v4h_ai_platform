@@ -1,71 +1,94 @@
-# `applications/` — Model Application Packages
+# applications
 
-## Overview
+This directory holds the per-model application packages that REACTION consumes. Each
+subdirectory of `models/` is a self-contained package that describes one inference application.
+REACTION compiles the package into a Tensor Virtual Machine (TVM) shared object, bundles it with
+its preprocessing and postprocessing code, deploys it to an R-Car V4H2 board, and runs it end to
+end.
 
-This folder holds **per-model application packages** consumed by REACTION's
-`action: app` flow for R-Car V4H. Each subfolder under `models/` is a
-self-contained package describing one inference application that REACTION
-compiles into a TVM `.so` artifact, bundles with its pre/post-processing
-code, deploys to the V4H board, and runs end-to-end.
+## Where to start
 
-## Folder layout
+Table 1 lists the documents that describe this directory.
 
-```
-applications/
-├── README.md                                   (this file)
-└── models/
-    └── <model_name>/
-        ├── reaction.yaml                       REACTION experiment definition
-        ├── app_models_requirements.txt         One CSV row registered into the global requirements CSV
-        ├── exec_config.json                    Runtime DAG (inputs, outputs, models, connections, workers)
-        ├── CMakeLists.txt                      Builds rcar_app_prepostproc and unpacks TVM .tar into .so
-        ├── prepostproc.cc                      On-board C++ pre/post-processing
-        ├── preprocess.py                       Host-side Python preprocessing (used for quant calibration)
-        ├── <model>.onnx/<model>_quant.onnx     Source / quantized ONNX file(s)
-        └── <sample>.jpg                        Demo input image
-```
+Table 1. Reference documents
 
-## File-by-file reference
-
-| File | Purpose |
+| Document | Purpose |
 | --- | --- |
-| `reaction.yaml` | REACTION experiment definition. Sets `task: tvm_cdh`, `action: app`, `target: v4h2`, plus the board IP / user / SSH port for the TVM RPC server. Driving config for `reaction run`. |
-| `app_models_requirements.txt` | Single CSV row that gets registered into `register/application/config/app_models_requirements.csv`. Declares model type (`SS`, `OD`, …), name, ONNX path, and onnx/quant options such as `remove_input_quantize` and `remove_output_dequantize`. |
-| `*.onnx` | Source and/or quantized ONNX file(s) for the model. The path referenced from `app_models_requirements.txt` is the one compiled to the DSP `.so`; other variants (full / pre-quant / tail) live alongside it for reproducibility. |
-| `exec_config.json` | Runtime DAG loaded by the deployed binary. Declares `inputs` (file path + quantize params), `outputs` (dequantize params), `models` (`dsp0`, `idf0`, …), `connections` (`in0[0] -> dsp0[0]`), and the `workers` schedule. |
-| `CMakeLists.txt` | Builds the `rcar_app_prepostproc` static library from `prepostproc.cc`, and for each `model(name)` call extracts the matching `model_<name>.tar` produced by TVM into a linkable `.so` under `${MODEL_HOME}`. Expects `TARGET_SOC`, `MODEL_ROOT`, `TARGET_MODEL` in the environment. |
-| `prepostproc.cc` | C++ pre/post-processing for on-board inference. `preprocess_input()` resizes, letterboxes, and quantizes the input image into the model's input tensor; `postprocess_output()` decodes the model outputs (NMS, sigmoid, ROI, …) and writes annotated results. Linked into the final app binary. |
-| `preprocess.py` | Python equivalent of the preprocessing. Used by REACTION for quantization calibration (`QuantDataReader`) and host-side verification. **Must produce the same tensors as `prepostproc.cc::preprocess_input()`** — they are calibration vs. runtime for the same quantization, so any divergence silently degrades accuracy on the board. |
-| `*.jpg` | Sample input image referenced from `exec_config.json` `inputs.in0.file`. Used as the demo input on the V4H board. |
+| [docs/PACKAGE_LAYOUT.md](docs/PACKAGE_LAYOUT.md) | The normative package standard: directory layout, naming rules, `model.yaml`, and how to add a model. |
+| [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | Issues that occur regardless of which model you build. Read this before you debug anything. |
+| [UBUNTU_BOARD_REACTION_SETUP.md](UBUNTU_BOARD_REACTION_SETUP.md) | How to install the board-side Remote Procedure Call (RPC) server on an Ubuntu board with `setup_sh_rpc_server.sh`, and how to start it before an evaluation session. |
+| [_template/](_template) | The package skeleton that `tools/new_model.py` copies. |
+| [docs/templates/](docs/templates) | Templates for `README.md` and `model.yaml`. |
 
-## How to use the folder
+## Models
 
-### Build & run an existing package
+Table 2 lists the packages in this directory. The agreement rows quote recall and precision
+at an Intersection over Union (IoU) threshold of 0.5, and the mean IoU of the matched boxes.
 
-1. Copy the desired model package from `applications/models/` to `tools/hyco/reaction/models` (for example, `mediapipe_hand_detector/`).
+Table 2. Model packages
 
-2. Add the package’s `app_models_requirements.txt` entry to `register/application/config/app_models_requirements.csv` so that REACTION can detect it.
+Every package is `tvm_cch`, and every compiled `.so` in this directory is byte identical to the
+copy deployed in `cong_ws/ros2_ws/src` and to the copy running on the board. All seven were
+measured on the same Sparrow Hawk V4H2 (Ubuntu 24.04).
 
-3. Register the input image in `tools/hyco/reaction/reaction/app/app.py` so that REACTION copies it to the board.
+| Package | Task | Metric | Board latency | Verified |
+| --- | --- | --- | --- | --- |
+| [yolov8m_chess_640](models/yolov8m_chess_640) | 12-class chess-piece detection, 640x640 | mAP@0.5 95.53% on board | 21.34 ms | latency, eval_host, eval_board, ROS2 |
+| [yolov8n_rps_full](models/yolov8n_rps_full) | 3-class rock-paper-scissors detection, 640x640 | mAP@0.8 99.01% on board | 12.51 ms | latency, eval_host, eval_board, ROS2 |
+| [yolox_soft](models/yolox_soft) | 5-class soft-object detection, 640x640 | agreement 100.00% / 100.00%, IoU 0.9802 | 11.80 ms | latency, eval_host, eval_board, ROS2 |
+| [yolox_rps](models/yolox_rps) | 3-class rock-paper-scissors detection, 640x640 | agreement 98.18% / 98.18%, IoU 0.9634 | 5.54 ms | latency, eval_host, eval_board, ROS2 |
+| [yolox_hand](models/yolox_hand) | Single-class hand detection, 640x640 | agreement 92.50% / 100.00%, IoU 0.8754 | 6.87 ms | latency, eval_host, eval_board, ROS2 |
+| [mediapipe_hand_detector](models/mediapipe_hand_detector) | BlazePalm hand detection, 256x256 | cosine 0.9985 / 0.9994 per output | 2.52 ms | latency, eval_host, eval_board, ROS2 |
+| [hand_landmark_mediapipe](models/hand_landmark_mediapipe) | 21-point hand-landmark regression, 224x224 | cosine 0.9996 on the landmark tensor | 1.63 ms | latency, eval_host, eval_board, ROS2 |
 
-   See: `/opt/rcar-xos/v3.43.0/tools/hyco/reaction/reaction/app/app.py` **line 32** for where the sample images are registered.
+Two metrics appear in that column, and they are not comparable. The two YOLOv8 packages have a
+labelled validation set, so they report mAP. The other five do not, so they report agreement
+with the host INT8 ONNX: recall / precision of the board's detections against the host's, or
+per-output cosine for the two models that regress tensors rather than boxes. Agreement says the
+artifact survived compilation. It says nothing about whether the model is any good. Add a
+labelled set and `scripts/eval_board.py` reports mAP for those packages too.
 
-4. Copy the package’s `reaction.yaml` to `tools/hyco/reaction/reaction.yaml`, and edit the `<board_ip>` value under `experiment` so that it matches the target board.
+## Add a model
 
-5. Run `reaction start` from the `reaction/` folder. REACTION reads `reaction.yaml`, compiles the ONNX model into a TVM `.so`, bundles it with the pre/post-processing code and sample image, and deploys it to the board.
+1. Generate the package from the template:
 
-6. The app then runs on the board. Annotated output images are written to `/home/root/output_images/` on the target.
+   ```bash
+   python3 applications/tools/new_model.py my_model --key model_my --type OD \
+       --onnx /path/to/my_model.onnx --classes cat,dog
+   ```
 
-### Add a new model package
+   The script reads the input and output names and shapes out of the ONNX file, substitutes
+   every placeholder, and prints each file that
+   still contains a placeholder, a `TODO` marker, or a `TBD` marker.
 
-1. Create `applications/models/<your_model>/` and drop in your ONNX
-   file(s) plus one sample image.
-2. Copy `reaction.yaml`, `CMakeLists.txt`, `app_models_requirements.txt`,
-   `exec_config.json`, `preprocess.py`, and `prepostproc.cc` from the
-   closest existing package (single-stage vs. multi-stage) and edit
-   names, ONNX paths, quantize/dequantize params, and pre/post logic.
-3. Append the new `app_models_requirements.txt` row into
-   `register/application/config/app_models_requirements.csv` so REACTION
-   picks the model up.
-4. Keep `preprocess.py` and `prepostproc.cc::preprocess_input()` in lockstep
-   — they must produce numerically identical tensors.
+2. Complete the marked work: the decode function in `prepostproc.cc`, the `postprocess()`
+   function in `scripts/common.py`, and each `null` in `model.yaml`.
+3. Record the download link for the calibration and validation sets in `data/DATASETS.md`.
+   Do not record a location on disk: it is specific to one machine. The scripts read
+   `CALIB_DIR` and `VALID_DIR` from the environment.
+4. Run `models/my_model/scripts/install.sh` to copy the package into the REACTION tree and
+   register both Comma-Separated Values (CSV) rows.
+5. Run `models/my_model/scripts/compile.sh` to compile and link the shared object. It
+   quantizes first when the compile input is an FP32 export, and skips quantization when
+   the input is already INT8 QDQ. See
+   [docs/PACKAGE_LAYOUT.md](docs/PACKAGE_LAYOUT.md), "Compile input".
+6. Measure the accuracy and the latency, then write the measured values into the `verified`
+   block of `model.yaml` and into section 2 of the README.
+
+Keep `preprocess.py` and `prepostproc.cc::preprocess_input()` in lockstep. They are calibration
+and runtime for the same quantization, so any divergence degrades board accuracy without
+producing an error. `yolov8n_rps_full` documents a live example of this defect.
+
+## Build and run an existing package
+
+Every package carries its own scripts, so the flow is the same for all of them:
+
+```bash
+P=rcar_v4h_ai_platform/applications/models/<package>
+$P/scripts/install.sh
+# Set convert_configs.tvm.host in models/<package>/reaction.yaml to your board address.
+models/<package>/scripts/compile.sh
+```
+
+The application then runs on the board and writes annotated output images to
+`/home/root/output_images/`.

@@ -1,0 +1,5 @@
+__pycache__/
+*.py[cod]
+# calibration/validation data is never committed - see data/DATASETS.md
+calib_data/
+valid/

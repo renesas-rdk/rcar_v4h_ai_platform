@@ -5,12 +5,31 @@ import numpy as np
 from onnxruntime.quantization import CalibrationDataReader
 
 
+# Calibration images are not shipped with this package, and their location on disk is
+# machine-specific. The environment variable is the only source. See data/DATASETS.md for the
+# link to download the set from.
+def resolve_calib_dir():
+    d = os.environ.get("CALIB_DIR")
+    if not d:
+        raise FileNotFoundError(
+            "calibration dataset location is not set.\n"
+            "  export CALIB_DIR=/path/to/calibration/images\n"
+            "  See data/DATASETS.md for the link to download it from.\n"
+            "  The path resolves inside the compile container, so it must sit under a\n"
+            "  bind-mounted root such as /opt/rcar-xos."
+        )
+    if not os.path.isdir(d):
+        raise FileNotFoundError(f"calibration directory not found: {d!r} (from $CALIB_DIR)")
+    return d
+
+
+
 # MediaPipe BlazePalm hand detector from qai_hub_models.models.mediapipe_hand.
 # Input spec (see ai-hub-models/.../mediapipe_hand/model.py HandDetector.get_input_spec):
 #   name="image", shape=(1, 3, 256, 256), dtype=float32, RGB, value_range=(0.0, 1.0)
 #
 # The detector was trained with MediaPipe's resize_pad (aspect-preserving resize +
-# center-pad), so calibration must match — plain resize distorts the geometry and
+# center-pad), so calibration must match. A plain resize distorts the geometry and
 # shifts the activation statistics off the trained distribution.
 INPUT_SIZE = (256, 256)
 MEAN = np.array([0.0, 0.0, 0.0], dtype=np.float32)
@@ -92,14 +111,12 @@ class QuantDataReader(CalibrationDataReader):
         self,
         deploy_cfg,
         model_cfg,
-        calibration_image_paths=[
-            "/opt/rcar-xos/v3.43.0/tools/hyco/reaction/models/hand_landmark_mediapipe/selected_hands"
-        ],
+        calibration_image_paths=None,
         preprocess=True,
         data_order="channels_first",
     ):
         del model_cfg
-        self.calibration_image_paths = calibration_image_paths
+        self.calibration_image_paths = calibration_image_paths or [resolve_calib_dir()]
         self.enum_data_dicts = []
         self.datasize = 0
         self.input_names = deploy_cfg.onnx_config.input_names

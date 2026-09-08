@@ -1,26 +1,49 @@
 experiment:
-  model_name: hand_yolox
-  task: tvm_cdh
+  # -------------------------------------------------------------------------------------------------
+  # YOLOX hand detector @640 (1 class, cut before decode) -> R-Car V4H2, task tvm_cch: CNNIP for the
+  # convolutions, one ARM A76 thread for the tail. No CEVA-SDT license needed, the DSP stays free.
+  #
+  # This package is the one exception to "compile the shipped INT8 file": it is quantized HERE, from
+  # yolox_hand_op13_fp32.onnx. The shipped yolox_hand_op13_sim_quant.onnx is already quantized, so
+  # onnx_reduce_maxpool_kernel cannot rewrite it and the 13x13/9x9/5x5 SPP MaxPools survive into the
+  # graph, which costs 18.5 ms instead of 6.5 ms. Quantizing from FP32 lets the plugin split them
+  # into 3x3 pools first. The resulting scales match the shipped exec_config to ~1e-8, so no ROS2
+  # configuration change is needed. See the artifacts block in model.yaml.
+  # -------------------------------------------------------------------------------------------------
+  # Two registered names (they must differ - model_registry() reads both trees):
+  #   yolox_hand      APP row,  app_models_requirements.csv  -> action: app
+  #   yolox_hand_cch  BYOM row, byom_requirements.csv        -> compile/latency/eval
+  model_name: yolox_hand
+  weights: models/yolox_hand/yolox_hand_op13_fp32.onnx
+  preprocess: models/yolox_hand/preprocess.py
+  task: tvm_cch
   action: app
+  # action: latency                     # <- compile + board benchmark (per-core cnnip/cpu block)
+  # convert_only: true                  # <- compile to .tar and stop, no board needed
   line: onnx
   target: v4h2
+
   convert_configs:
+    quantization:
+      calibration_method: MinMax
+      dataset_samples: 200              # models/yolox_hand/selected_hands, see data/DATASETS.md
     tvm:
-      host: <board_ip>
+      host: "<board_ip>"                # V4H2 Sparrow Hawk (Ubuntu) - change to your board
       user: ubuntu
       passwd: ubuntu
       port: 9090
       ssh_port: 22
       remove_input_quantize: true
       remove_output_dequantize: true
-      rpc_server_auto: false   # Ubuntu board: start the RPC server manually from the py3.10 venv; true would SSH+run the board's py3.12 (no TVM)
+      rpc_server_auto: false            # Ubuntu board: start ~/rpc_server/.venv RPC server manually
       profiler_trace: true
+      keep_app_folder: false
     onnxruntime:
       patch:
         apply_patch: True
         mode: "manual"
         plugins:
-          - onnx_reduce_maxpool_kernel
+          - onnx_reduce_maxpool_kernel  # splits the SPP 13x13/9x9/5x5 pools into 3x3, CNNIP-friendly
           - onnx_replace_slice_with_conv
           - onnx_replace_resize_with_conv
         custom_plugins: []

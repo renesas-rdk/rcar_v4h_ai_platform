@@ -1,0 +1,1 @@
+,,,yolox_rps_cch,,models/yolox_rps/end2end_patched_quant.onnx,not_available=True,,,,,,,custom,,

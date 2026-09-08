@@ -43,7 +43,7 @@ constexpr float kScoreClipping = 100.0f;
 constexpr float kMinScoreThresh = 0.5f;
 constexpr float kNmsIou = 0.3f;
 
-// ROI parameters — must match run_pipeline.py / qai_hub_models.mediapipe_hand.
+// ROI parameters: must match run_pipeline.py / qai_hub_models.mediapipe_hand.
 constexpr float kRoiDxy = 0.5f;     // directional shift toward middle finger (× box width)
 constexpr float kRoiScale = 2.5f;   // enlarge palm box to cover full hand
 constexpr float kRoiOffsetRad = static_cast<float>(M_PI_2);
@@ -190,7 +190,7 @@ cv::Point2f invert_letterbox(float x, float y, const ImageContext& ctx) {
 }
 
 // Rotated ROI corners for one detection, in the same coordinate frame as
-// `box_xyxy` and `kps_xy`. Returns 4 points ordered TL, BL, TR, BR — matching
+// `box_xyxy` and `kps_xy`. Returns 4 points ordered TL, BL, TR, BR, matching
 // qai_hub_models' compute_box_corners_with_rotation.
 std::array<cv::Point2f, 4> compute_roi_corners(const cv::Rect2f& box_xyxy,
                                                const cv::Point2f* kps_xy) {
@@ -328,7 +328,7 @@ void postprocess_output(const char* model_name, std::vector<OutputInfo>& output_
   std::cout << "Model name: " << model_name << std::endl;
 
   // Identify the coords tensor (size 2944*18) vs scores tensor (size 2944) by
-  // shape — the runtime is not guaranteed to deliver them in declared order.
+  // shape, because the runtime is not guaranteed to deliver them in declared order.
   int coords_idx = 0, scores_idx = 1;
   auto numel = [](const OutputInfo& oi) {
     int n = 1;
@@ -434,7 +434,7 @@ void postprocess_output(const char* model_name, std::vector<OutputInfo>& output_
     // Rotated ROI polygon (matches run_pipeline.py magenta diamond).
     const cv::Rect2f box_orig(tl, br);
     const auto roi = compute_roi_corners(box_orig, kps_orig);
-    // roi order is TL, BL, TR, BR — draw as TL-TR-BR-BL polygon.
+    // roi order is TL, BL, TR, BR. Draw it as TL-TR-BR-BL polygon.
     const cv::Point2f poly_f[4] = {roi[0], roi[2], roi[3], roi[1]};
     cv::Point poly_i[4];
     for (int k = 0; k < 4; ++k) {

@@ -13,18 +13,22 @@
 	"inputs": {
 		"in0": {
 			"file": "yolov8m_chess_640/test_data/chess_pieces.png",
-			"quantize": { "scale": 0.003921568859368563, "zero": -128 }
+			"quantize": { "scale": 0.0029065744020044804, "zero": -128 }
 		}
 	},
 	"outputs": {
 		"out0": [ {} ]
 	},
 	"models": {
-		"dsp0": { "file": "yolov8m_chess_640/models/model_dsp0.so", "runtime": "tvm" }
+		"model_chess": {
+			"file": "yolov8m_chess_640/models/model_chess.so",
+			"runtime": "tvm",
+			"input_name": "images"
+		}
 	},
 	"connections": [
-		"in0[0] -> dsp0[0]",
-		"dsp0[0] -> out0[0]"
+		"in0[0] -> model_chess[0]",
+		"model_chess[0] -> out0[0]"
 	],
-	"workers": [ "dsp0" ]
+	"workers": [ "model_chess" ]
 }

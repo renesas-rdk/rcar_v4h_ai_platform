@@ -32,14 +32,9 @@ static constexpr float kConfThreshold = 0.3f;
 static constexpr float kIouThreshold = 0.45f;
 static constexpr float kMinBoxSize = 5.0f;
 
-// Adjust these to your model
-static constexpr int kImageSize   = 640;    // model input size (yolov8m_chess_640.onnx: 640x640)
-static constexpr int kNumClasses  = 12;     // chess pieces: 12 classes (output0 [1,16,8400] = 4 bbox + 12)
-
-// // If your model outputs raw logits and thresholding happens before sigmoid,
-// // enable mode as needed. Since exact enum is not provided in context, keep simple flags.
-// static constexpr bool kPredictionNeedsSigmoid = true;
-// static constexpr bool kThresholdOnLogit       = false;
+// Model-specific: yolov8m_chess_640.onnx, output0 [1,16,8400] = 4 bbox + 12 classes.
+static constexpr int kImageSize   = 640;
+static constexpr int kNumClasses  = 12;
 
 struct Detection {
   float x1;
@@ -85,7 +80,7 @@ static float iou(const Detection& a, const Detection& b) {
   return inter / uni;
 }
 
-// class-aware NMS to match yolov8_detect_model.cpp better [3]
+// Class-aware NMS, matching yolov8_detect_model.cpp.
 static std::vector<Detection> nms_batched(const std::vector<Detection>& dets, float iou_thr) {
   std::vector<Detection> sorted = dets;
   std::sort(sorted.begin(), sorted.end(),
@@ -112,8 +107,7 @@ struct LetterboxResult {
   int pad_y = 0;
 };
 
-// Letterbox resize: scale image to fit target_w x target_h while preserving
-// aspect ratio, pad remaining area with (114, 114, 114).
+// Scale to fit target_w x target_h preserving aspect ratio, pad the rest with (114,114,114).
 static LetterboxResult letterbox(const cv::Mat& src, int target_w, int target_h) {
   LetterboxResult result;
   result.scale = std::min(static_cast<float>(target_w) / src.cols,
@@ -131,9 +125,8 @@ static LetterboxResult letterbox(const cv::Mat& src, int target_w, int target_h)
   return result;
 }
 
-// Preprocess: load image, BGR->RGB, letterbox to kImageSize x kImageSize.
-// If dtype==float32: writes normalized [0.0, 1.0] float values (CHW).
-// If dtype==int8:    quantizes via qp from exec_config.json "quantize" block.
+// Load image, BGR->RGB, letterbox, write CHW: normalized [0,1] floats for dtype float32,
+// or those values quantized with the exec_config.json "quantize" block for dtype int8.
 void preprocess_input(const char* model_name, const int input_idx, void* input,
                       tvm::runtime::ShapeTuple shape, IndependentType dtype,
                       const char* path_to_input_file,
@@ -172,7 +165,6 @@ void preprocess_input(const char* model_name, const int input_idx, void* input,
   cv::cvtColor(lb.image, rgb, cv::COLOR_BGR2RGB);
 
   if (dtype == IDP_TYPE_FLOAT) {
-    // float32 model input: write normalized [0.0, 1.0] values, CHW layout
     float* dst = reinterpret_cast<float*>(input);
     for (int c = 0; c < channels; ++c) {
       for (int h = 0; h < height; ++h) {
@@ -183,7 +175,6 @@ void preprocess_input(const char* model_name, const int input_idx, void* input,
       }
     }
   } else {
-    // int8 model input: quantize using scale/zero from exec_config.json "quantize" block
     int8_t* dst = reinterpret_cast<int8_t*>(input);
     for (int c = 0; c < channels; ++c) {
       for (int h = 0; h < height; ++h) {
@@ -212,9 +203,7 @@ static float map_y_to_original(float y, const ImageContext& context) {
   return std::max(0.0f, std::min(mapped, static_cast<float>(context.original_image.rows - 1)));
 }
 
-// Chess-pieces 12 class names.
-// NOTE: order must match the training data.yaml. Default below is the standard
-// alphabetical Roboflow chess-pieces ordering -- correct it here if your dataset differs.
+// Order must match the training data.yaml -- this is the alphabetical Roboflow ordering.
 static const char* kChessClassNames[kNumClasses] = {
   "black-bishop", "black-king", "black-knight", "black-pawn", "black-queen", "black-rook",
   "white-bishop", "white-king", "white-knight", "white-pawn", "white-queen", "white-rook"
@@ -237,8 +226,7 @@ static void draw_and_save_bboxes(const std::vector<Detection>& dets, int output_
   }
 
   if (image_to_draw.empty()) {
-    // Common app may still emit callbacks when no matching cached input image
-    // is available for this output index. Skip quietly.
+    // The common app can emit a callback with no cached input image for this index.
     return;
   }
 
@@ -314,16 +302,15 @@ void postprocess_output(const char* model_name, std::vector<OutputInfo>& output_
 
   int output_idx = output_info[0].global_idx;
 
-  // Full model (no cut postprocess): single output tensor [1, 16, 21504]
-  // channels 0..3   : cx, cy, w, h in 1024x1024 letterboxed pixel space (already decoded)
-  // channels 4..15  : per-class scores for 12 chess classes (already sigmoid-activated)
+  // Full model (no cut postprocess): one output [1,16,8400]. Channels 0-3 are cx,cy,w,h in
+  // 640x640 letterboxed pixel space; 4-15 are per-class scores, both already decoded/sigmoided.
   const OutputInfo& out = output_info[0];
   if (out.shape.size() < 2) {
     std::cerr << "Unexpected output ndim: " << out.shape.size() << std::endl;
     return;
   }
 
-  // Accept [1, 16, 21504] (3-D) or [16, 21504] (2-D) layouts
+  // Accept [1,16,8400] (3-D) or [16,8400] (2-D).
   int channels, grid_points;
   if (out.shape.size() >= 3) {
     channels    = static_cast<int>(out.shape[1]);
@@ -333,7 +320,6 @@ void postprocess_output(const char* model_name, std::vector<OutputInfo>& output_
     grid_points = static_cast<int>(out.shape[1]);
   }
 
-  // For chess model: expect exactly 16 channels (4 bbox + 12 classes)
   const int expected_channels = 4 + kNumClasses;
   if (channels != expected_channels || grid_points <= 0) {
     std::cerr << "Invalid output shape for chess model: channels=" << channels
@@ -345,10 +331,9 @@ void postprocess_output(const char* model_name, std::vector<OutputInfo>& output_
             << " grid_points=" << grid_points
             << " num_classes=" << num_classes << std::endl;
 
-  // Decode detections directly from the single output tensor
   std::vector<Detection> all_dets;
   for (int i = 0; i < grid_points; ++i) {
-    // Find best class score among channels 4..(4+num_classes-1)
+    // Best class score over channels 4..4+num_classes-1.
     float max_score = 0.0f;
     int best_class  = -1;
     for (int c = 0; c < num_classes; ++c) {

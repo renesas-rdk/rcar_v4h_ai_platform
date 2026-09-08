@@ -20,11 +20,15 @@
 		"out0": [{}]
 	},
 	"models": {
-		"dsp0": { "file": "yolov8n_rps_full/models/model_dsp0.so", "runtime": "tvm" }
+		"model_detect0": {
+			"file": "yolov8n_rps_full/models/model_detect0.so",
+			"runtime": "tvm",
+			"input_name": "images"
+		}
 	},
 	"connections": [
-		"in0[0] -> dsp0[0]",
-		"dsp0[0] -> out0[0]"
+		"in0[0] -> model_detect0[0]",
+		"model_detect0[0] -> out0[0]"
 	],
-	"workers": [ "dsp0" ]
+	"workers": [ "model_detect0" ]
 }
